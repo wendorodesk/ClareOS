@@ -1,0 +1,1106 @@
+import { generateUuid, sha256Hex } from './crypto';
+import type { D1DatabaseLike } from './types';
+
+export const REQUIRED_MIGRATIONS = [
+  '0001_initial.sql',
+  '0002_worker_proxy.sql',
+  '0003_proxy_operations_and_metrics.sql',
+  '0004_platform_extensions.sql',
+  '0005_identity_and_rbac.sql',
+  '0006_rate_limits.sql',
+  '0007_jwt_rotation.sql',
+  '0008_auth_retention_indexes.sql',
+  '0009_webauthn_challenge_policy.sql',
+  '0010_deployment_reliability.sql',
+  '0011_queue_leases_and_attempts.sql',
+  '0012_security_and_reliability_hardening.sql',
+] as const;
+
+const bootstrapPromises = new WeakMap<object, Promise<void>>();
+
+async function ensureColumnExists(
+  db: D1DatabaseLike,
+  tableName: string,
+  columnName: string,
+  columnDefinitionSql: string
+): Promise<void> {
+  const info = await db.prepare(`PRAGMA table_info(${tableName})`).all<{ name: string }>();
+  const exists = info.results.some((col) => col.name === columnName);
+  if (!exists) {
+    await db.prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnDefinitionSql}`).run();
+  }
+}
+
+async function runStatements(db: D1DatabaseLike, statements: string[]): Promise<void> {
+  for (const sql of statements) {
+    const trimmed = sql.trim();
+    if (!trimmed) continue;
+    await db.prepare(trimmed).run();
+  }
+}
+
+const MIGRATION_0001_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    mfa_enabled INTEGER NOT NULL DEFAULT 0,
+    mfa_secret_encrypted TEXT,
+    mfa_secret_iv TEXT,
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    last_login_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE TABLE IF NOT EXISTS organizations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    sync_interval_minutes INTEGER NOT NULL DEFAULT 15,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_organizations_slug ON organizations(slug)`,
+  `CREATE TABLE IF NOT EXISTS organization_members (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'org_admin', 'developer', 'viewer')),
+    invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, user_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id)`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    csrf_token TEXT NOT NULL,
+    ip_address TEXT,
+    user_agent TEXT,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
+  `CREATE TABLE IF NOT EXISTS password_resets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(token_hash)`,
+  `CREATE TABLE IF NOT EXISTS cloudflare_accounts (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    account_name TEXT NOT NULL,
+    cf_account_id TEXT NOT NULL,
+    cf_account_type TEXT,
+    auth_type TEXT NOT NULL CHECK (auth_type IN ('api_token', 'oauth')),
+    status TEXT NOT NULL CHECK (status IN ('connected', 'disconnected', 'error', 'expired', 'pending')) DEFAULT 'pending',
+    status_message TEXT,
+    encrypted_api_token TEXT,
+    api_token_iv TEXT,
+    encrypted_access_token TEXT,
+    access_token_iv TEXT,
+    encrypted_refresh_token TEXT,
+    refresh_token_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    token_expires_at TEXT,
+    oauth_scopes TEXT,
+    oauth_subject_email TEXT,
+    permissions_json TEXT,
+    last_verified_at TEXT,
+    last_synced_at TEXT,
+    sync_status TEXT DEFAULT 'idle',
+    sync_error TEXT,
+    worker_count INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, cf_account_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_accounts_org ON cloudflare_accounts(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_accounts_status ON cloudflare_accounts(organization_id, status)`,
+  `CREATE TABLE IF NOT EXISTS oauth_states (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state_hash TEXT NOT NULL UNIQUE,
+    code_verifier_encrypted TEXT NOT NULL,
+    code_verifier_iv TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    scopes TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_states_hash ON oauth_states(state_hash)`,
+  `CREATE TABLE IF NOT EXISTS worker_projects (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    main_module TEXT NOT NULL DEFAULT 'src/index.ts',
+    compatibility_date TEXT NOT NULL DEFAULT '2026-01-01',
+    compatibility_flags_json TEXT NOT NULL DEFAULT '[]',
+    observability_enabled INTEGER NOT NULL DEFAULT 1,
+    current_revision_id TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, slug)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_worker_projects_org ON worker_projects(organization_id)`,
+  `CREATE TABLE IF NOT EXISTS project_files (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    file_path TEXT NOT NULL,
+    content_type TEXT NOT NULL DEFAULT 'application/javascript+module',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    checksum_sha256 TEXT NOT NULL,
+    content_text TEXT,
+    r2_key TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(project_id, file_path)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_project_files_project ON project_files(project_id)`,
+  `CREATE TABLE IF NOT EXISTS project_revisions (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    revision_number INTEGER NOT NULL,
+    message TEXT DEFAULT '',
+    main_module TEXT NOT NULL,
+    compatibility_date TEXT NOT NULL,
+    compatibility_flags_json TEXT NOT NULL DEFAULT '[]',
+    manifest_json TEXT NOT NULL,
+    r2_snapshot_key TEXT NOT NULL,
+    checksum_sha256 TEXT NOT NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(project_id, revision_number)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_project_revisions_project ON project_revisions(project_id)`,
+  `CREATE TABLE IF NOT EXISTS worker_configurations (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    cloudflare_account_id TEXT REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    compatibility_date TEXT,
+    compatibility_flags_json TEXT,
+    observability_enabled INTEGER,
+    routes_json TEXT NOT NULL DEFAULT '[]',
+    custom_domains_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_worker_configs_project ON worker_configurations(project_id)`,
+  `CREATE TABLE IF NOT EXISTS worker_bindings (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    cloudflare_account_id TEXT REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    binding_type TEXT NOT NULL CHECK (binding_type IN ('plain_text', 'secret_text', 'kv_namespace', 'r2_bucket', 'd1', 'durable_object_namespace', 'service', 'queue')),
+    binding_name TEXT NOT NULL,
+    plain_value TEXT,
+    encrypted_value TEXT,
+    value_iv TEXT,
+    key_version TEXT DEFAULT 'v1',
+    resource_id TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    requires_remote_approval INTEGER NOT NULL DEFAULT 0,
+    approved_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_worker_bindings_project ON worker_bindings(project_id)`,
+  `CREATE TABLE IF NOT EXISTS account_worker_inventory (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    script_name TEXT NOT NULL,
+    etag TEXT,
+    compatibility_date TEXT,
+    compatibility_flags_json TEXT NOT NULL DEFAULT '[]',
+    usage_model TEXT,
+    latest_version_id TEXT,
+    latest_deployment_id TEXT,
+    bindings_summary_json TEXT NOT NULL DEFAULT '[]',
+    handlers_json TEXT NOT NULL DEFAULT '[]',
+    modified_on_cf TEXT,
+    is_deleted_remote INTEGER NOT NULL DEFAULT 0,
+    external_change_detected INTEGER NOT NULL DEFAULT 0,
+    managed_project_id TEXT REFERENCES worker_projects(id) ON DELETE SET NULL,
+    last_synced_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(cloudflare_account_id, script_name)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inventory_org ON account_worker_inventory(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_inventory_account ON account_worker_inventory(cloudflare_account_id)`,
+  `CREATE TABLE IF NOT EXISTS deployment_batches (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    revision_id TEXT NOT NULL REFERENCES project_revisions(id) ON DELETE RESTRICT,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    mode TEXT NOT NULL CHECK (mode IN ('create-new', 'update-existing')),
+    status TEXT NOT NULL CHECK (status IN ('Draft', 'Queued', 'Validating', 'Running', 'Success', 'Partial', 'Failed', 'Cancelled')),
+    is_rollback INTEGER NOT NULL DEFAULT 0,
+    rollback_from_batch_id TEXT,
+    total_jobs INTEGER NOT NULL DEFAULT 0,
+    succeeded_jobs INTEGER NOT NULL DEFAULT 0,
+    failed_jobs INTEGER NOT NULL DEFAULT 0,
+    cancelled_jobs INTEGER NOT NULL DEFAULT 0,
+    initiated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_batches_org ON deployment_batches(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_batches_project ON deployment_batches(project_id)`,
+  `CREATE TABLE IF NOT EXISTS deployments (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES deployment_batches(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    revision_id TEXT NOT NULL REFERENCES project_revisions(id) ON DELETE RESTRICT,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    target_script_name TEXT NOT NULL,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    mode TEXT NOT NULL CHECK (mode IN ('create-new', 'update-existing')),
+    status TEXT NOT NULL CHECK (status IN ('Draft', 'Queued', 'Validating', 'Running', 'Success', 'Failed', 'Cancelled', 'Retrying')),
+    idempotency_key TEXT NOT NULL UNIQUE,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    cf_version_id TEXT,
+    cf_deployment_id TEXT,
+    error_code TEXT,
+    error_message TEXT,
+    duration_ms INTEGER,
+    logs_json TEXT NOT NULL DEFAULT '[]',
+    initiated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    queued_at TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deployments_org ON deployments(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deployments_batch ON deployments(batch_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deployments_account ON deployments(cloudflare_account_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deployments_status ON deployments(organization_id, status)`,
+  `CREATE TABLE IF NOT EXISTS deployment_attempts (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    attempt_number INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('Running', 'Success', 'Failed', 'Retrying')),
+    http_status INTEGER,
+    cf_ray_id TEXT,
+    error_message TEXT,
+    duration_ms INTEGER,
+    started_at TEXT NOT NULL,
+    completed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_attempts_deployment ON deployment_attempts(deployment_id)`,
+  `CREATE TABLE IF NOT EXISTS deployment_versions (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    revision_id TEXT NOT NULL REFERENCES project_revisions(id) ON DELETE RESTRICT,
+    deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    script_name TEXT NOT NULL,
+    cf_version_id TEXT,
+    cf_deployment_id TEXT,
+    r2_snapshot_key TEXT NOT NULL,
+    config_snapshot_json TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_versions_project ON deployment_versions(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_versions_account ON deployment_versions(cloudflare_account_id)`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('success', 'failure', 'denied')),
+    ip_address TEXT,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_logs_org ON audit_logs(organization_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    level TEXT NOT NULL CHECK (level IN ('info', 'warning', 'error', 'success')),
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    read_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_org ON notifications(organization_id, created_at DESC)`,
+];
+
+const MIGRATION_0002_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS worker_proxy_routes (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    primary_cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    zone_id TEXT NOT NULL,
+    zone_name TEXT NOT NULL,
+    cf_route_id TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    script_name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'error', 'removed')) DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, zone_id, pattern)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_routes_org ON worker_proxy_routes(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_routes_zone ON worker_proxy_routes(zone_id)`,
+  `CREATE TABLE IF NOT EXISTS worker_proxy_mappings (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    primary_cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    primary_zone_id TEXT NOT NULL,
+    primary_zone_name TEXT NOT NULL,
+    proxy_worker_script_name TEXT NOT NULL,
+    public_hostname TEXT NOT NULL,
+    route_pattern TEXT NOT NULL,
+    route_id TEXT,
+    route_status TEXT NOT NULL CHECK (route_status IN ('active', 'pending', 'error', 'removed')) DEFAULT 'pending',
+    secondary_cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    worker_project_id TEXT REFERENCES worker_projects(id) ON DELETE SET NULL,
+    secondary_worker_script_name TEXT NOT NULL,
+    upstream_worker_url TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'disabled', 'pending', 'error')) DEFAULT 'pending',
+    health_status TEXT NOT NULL CHECK (health_status IN ('healthy', 'unhealthy', 'unknown')) DEFAULT 'unknown',
+    health_check_path TEXT NOT NULL DEFAULT '/',
+    last_health_check_at TEXT,
+    last_health_latency_ms INTEGER,
+    last_health_error TEXT,
+    header_policy_json TEXT NOT NULL DEFAULT '{"forwardAuthorization":false,"forwardCookies":false,"addForwardedHost":true}',
+    deployment_step_error TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, public_hostname)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_mappings_org ON worker_proxy_mappings(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_mappings_status ON worker_proxy_mappings(organization_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_mappings_hostname ON worker_proxy_mappings(public_hostname)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_mappings_secondary ON worker_proxy_mappings(secondary_cloudflare_account_id)`,
+  `CREATE TABLE IF NOT EXISTS worker_proxy_logs (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mapping_id TEXT REFERENCES worker_proxy_mappings(id) ON DELETE SET NULL,
+    correlation_id TEXT NOT NULL,
+    public_hostname TEXT NOT NULL,
+    http_method TEXT NOT NULL,
+    request_path TEXT NOT NULL,
+    upstream_hostname TEXT,
+    response_status INTEGER NOT NULL,
+    latency_ms INTEGER NOT NULL,
+    error_category TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_logs_org_time ON worker_proxy_logs(organization_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_logs_hostname ON worker_proxy_logs(public_hostname, created_at DESC)`,
+];
+
+const MIGRATION_0003_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS worker_proxy_operations (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mapping_id TEXT NOT NULL REFERENCES worker_proxy_mappings(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('create', 'update', 'retry', 'enable', 'disable', 'cleanup')),
+    operation_status TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    created_resources_json TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    initiated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_ops_mapping ON worker_proxy_operations(mapping_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_ops_org ON worker_proxy_operations(organization_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS worker_proxy_health_checks (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mapping_id TEXT NOT NULL REFERENCES worker_proxy_mappings(id) ON DELETE CASCADE,
+    health_status TEXT NOT NULL CHECK (health_status IN ('healthy', 'unhealthy', 'unknown', 'disabled')),
+    http_status INTEGER,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    checked_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_health_mapping ON worker_proxy_health_checks(mapping_id, checked_at DESC)`,
+];
+
+const MIGRATION_0004_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS project_git_triggers (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL DEFAULT 'github',
+    repo_full_name TEXT NOT NULL,
+    branch_pattern TEXT NOT NULL DEFAULT 'main',
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    deploy_mode TEXT NOT NULL CHECK (deploy_mode IN ('create-new', 'update-existing')) DEFAULT 'update-existing',
+    target_account_ids_json TEXT NOT NULL DEFAULT '[]',
+    script_name_override TEXT,
+    webhook_token TEXT NOT NULL UNIQUE,
+    encrypted_webhook_secret TEXT NOT NULL,
+    webhook_secret_iv TEXT NOT NULL,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_triggered_at TEXT,
+    last_commit_sha TEXT,
+    last_batch_id TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_git_triggers_org ON project_git_triggers(organization_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_git_triggers_project ON project_git_triggers(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_git_triggers_token ON project_git_triggers(webhook_token)`,
+  `CREATE TABLE IF NOT EXISTS git_webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    trigger_id TEXT NOT NULL REFERENCES project_git_triggers(id) ON DELETE CASCADE,
+    delivery_id TEXT,
+    event_type TEXT NOT NULL,
+    branch TEXT,
+    commit_sha TEXT,
+    commit_message TEXT,
+    pusher TEXT,
+    status TEXT NOT NULL CHECK (status IN ('triggered', 'ignored', 'rejected', 'failed')),
+    batch_id TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_git_deliveries_trigger ON git_webhook_deliveries(trigger_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_git_deliveries_org ON git_webhook_deliveries(organization_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS worker_canary_rollouts (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES worker_projects(id) ON DELETE SET NULL,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    script_name TEXT NOT NULL,
+    stable_version_id TEXT NOT NULL,
+    canary_version_id TEXT NOT NULL,
+    canary_percentage INTEGER NOT NULL DEFAULT 10,
+    status TEXT NOT NULL CHECK (status IN ('active', 'promoted', 'rolled_back', 'failed')) DEFAULT 'active',
+    auto_rollback_enabled INTEGER NOT NULL DEFAULT 1,
+    error_threshold_percent REAL NOT NULL DEFAULT 5.0,
+    linked_proxy_mapping_id TEXT REFERENCES worker_proxy_mappings(id) ON DELETE SET NULL,
+    cf_deployment_id TEXT,
+    last_evaluated_at TEXT,
+    rollback_reason TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_canary_org ON worker_canary_rollouts(organization_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_canary_account ON worker_canary_rollouts(cloudflare_account_id, script_name)`,
+  `CREATE TABLE IF NOT EXISTS alert_webhooks (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    provider TEXT NOT NULL CHECK (provider IN ('slack', 'discord', 'webhook')),
+    target_url TEXT NOT NULL,
+    encrypted_signing_secret TEXT,
+    signing_secret_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    events_json TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_triggered_at TEXT,
+    last_status_code INTEGER,
+    last_error TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_alert_webhooks_org ON alert_webhooks(organization_id)`,
+  `CREATE TABLE IF NOT EXISTS alert_deliveries (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    webhook_id TEXT NOT NULL REFERENCES alert_webhooks(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('sent', 'failed')),
+    http_status INTEGER,
+    error_message TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_alert_deliveries_org ON alert_deliveries(organization_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS worker_tail_sessions (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    script_name TEXT NOT NULL,
+    cf_tail_id TEXT NOT NULL,
+    tail_url TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'closed', 'expired')) DEFAULT 'active',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tail_sessions_org ON worker_tail_sessions(organization_id, created_at DESC)`,
+];
+
+const MIGRATION_0005_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS email_verifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    verified_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_email_verifications_hash ON email_verifications(token_hash)`,
+  `CREATE TABLE IF NOT EXISTS totp_recovery_codes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_totp_recovery_user ON totp_recovery_codes(user_id)`,
+  `CREATE TABLE IF NOT EXISTS webauthn_credentials (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key_spki TEXT NOT NULL,
+    algorithm INTEGER NOT NULL DEFAULT -7,
+    transports_json TEXT NOT NULL DEFAULT '[]',
+    device_name TEXT NOT NULL DEFAULT 'Passkey',
+    sign_count INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id)`,
+  `CREATE TABLE IF NOT EXISTS webauthn_challenges (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT,
+    challenge TEXT NOT NULL UNIQUE,
+    flow_type TEXT NOT NULL CHECK (flow_type IN ('registration', 'authentication')),
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_val ON webauthn_challenges(challenge)`,
+  `CREATE TABLE IF NOT EXISTS user_oauth_accounts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('google', 'github', 'microsoft')),
+    provider_user_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    display_name TEXT,
+    avatar_url TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(provider, provider_user_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_user_oauth_user ON user_oauth_accounts(user_id)`,
+  `CREATE TABLE IF NOT EXISTS user_oauth_states (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL CHECK (provider IN ('google', 'github', 'microsoft')),
+    mode TEXT NOT NULL CHECK (mode IN ('login', 'link')),
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    state_hash TEXT NOT NULL UNIQUE,
+    code_verifier_encrypted TEXT NOT NULL,
+    code_verifier_iv TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_user_oauth_states_hash ON user_oauth_states(state_hash)`,
+  `CREATE TABLE IF NOT EXISTS login_history (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL,
+    email TEXT NOT NULL,
+    method TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('success', 'failure', 'mfa_pending', 'locked')),
+    failure_reason TEXT,
+    ip_address TEXT,
+    user_agent TEXT,
+    is_suspicious INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_login_history_user ON login_history(user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS organization_invitations (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('super_admin', 'org_admin', 'developer', 'operator', 'viewer')),
+    custom_permissions_json TEXT NOT NULL DEFAULT '{}',
+    token_hash TEXT NOT NULL UNIQUE,
+    invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    expires_at TEXT NOT NULL,
+    accepted_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_org_invitations_org ON organization_invitations(organization_id, created_at DESC)`,
+];
+
+const MIGRATION_0006_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    rate_key TEXT NOT NULL,
+    bucket INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (rate_key, bucket)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_rate_limits_expires_at ON rate_limits(expires_at)`,
+];
+
+const MIGRATION_0008_STATEMENTS: string[] = [
+  `CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at, consumed_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_email_verifications_expires ON email_verifications(expires_at, verified_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_resets_expires ON password_resets(expires_at, used_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_login_history_created ON login_history(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at, revoked_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_states_expires ON oauth_states(expires_at, consumed_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_user_oauth_states_expires ON user_oauth_states(expires_at, consumed_at)`,
+];
+
+const MIGRATION_0010_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS deployment_idempotency (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    idempotency_key TEXT NOT NULL,
+    request_fingerprint TEXT NOT NULL,
+    batch_id TEXT NOT NULL REFERENCES deployment_batches(id) ON DELETE CASCADE,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(organization_id, idempotency_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_idempotency_org_key ON deployment_idempotency(organization_id, idempotency_key)`,
+  `CREATE TABLE IF NOT EXISTS deployment_outbox (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES deployment_batches(id) ON DELETE CASCADE,
+    deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'failed')) DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    dispatched_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_outbox_status ON deployment_outbox(status, created_at ASC)`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_outbox_batch ON deployment_outbox(batch_id)`,
+];
+
+const MIGRATION_0011_TABLES: string[] = [
+  `CREATE INDEX IF NOT EXISTS idx_deployments_lease ON deployments(status, lease_expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_deployments_queue_status ON deployments(organization_id, queue_status)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_deploy_attempts_unique ON deployment_attempts(deployment_id, attempt_number)`,
+  `CREATE TABLE IF NOT EXISTS deployment_dlq (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES deployment_batches(id) ON DELETE CASCADE,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT,
+    error_message TEXT,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('dead_lettered', 'replayed')) DEFAULT 'dead_lettered',
+    replayed_at TEXT,
+    replayed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(deployment_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_dlq_org_status ON deployment_dlq(organization_id, status, created_at DESC)`,
+];
+
+const MIGRATION_0012_TABLES: string[] = [
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_git_deliveries_trigger_delivery ON git_webhook_deliveries(trigger_id, delivery_id) WHERE delivery_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS ai_usage_daily (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    day_utc TEXT NOT NULL,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    char_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (organization_id, day_utc)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_logs_created ON worker_proxy_logs(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_git_deliveries_created ON git_webhook_deliveries(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_alert_deliveries_created ON alert_deliveries(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_tail_sessions_expires ON worker_tail_sessions(expires_at, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_attempts_started ON deployment_attempts(started_at)`,
+  `CREATE TABLE IF NOT EXISTS _wm_migration_locks (
+    id TEXT PRIMARY KEY,
+    holder_id TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )`,
+];
+
+async function ensureMigrationTrackingMetadata(db: D1DatabaseLike): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS _wm_migrations (
+        name TEXT PRIMARY KEY,
+        applied_at TEXT NOT NULL
+      )`
+    )
+    .run();
+  await ensureColumnExists(db, '_wm_migrations', 'checksum', 'checksum TEXT');
+  await ensureColumnExists(db, '_wm_migrations', 'status', "status TEXT NOT NULL DEFAULT 'applied'");
+  await ensureColumnExists(db, '_wm_migrations', 'error_message', 'error_message TEXT');
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS _wm_migration_locks (
+        id TEXT PRIMARY KEY,
+        holder_id TEXT NOT NULL,
+        acquired_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )`
+    )
+    .run();
+}
+
+async function acquireMigrationLock(db: D1DatabaseLike, holderId: string): Promise<boolean> {
+  const lockId = 'schema_migration_lock';
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresIso = new Date(now.getTime() + 60_000).toISOString();
+
+  await db
+    .prepare(`DELETE FROM _wm_migration_locks WHERE id = ? AND expires_at <= ?`)
+    .bind(lockId, nowIso)
+    .run();
+
+  const res = await db
+    .prepare(
+      `INSERT OR IGNORE INTO _wm_migration_locks (id, holder_id, acquired_at, expires_at)
+       VALUES (?, ?, ?, ?)`
+    )
+    .bind(lockId, holderId, nowIso, expiresIso)
+    .run();
+
+  return Number(res.meta?.changes ?? 0) > 0;
+}
+
+async function releaseMigrationLock(db: D1DatabaseLike, holderId: string): Promise<void> {
+  await db
+    .prepare(`DELETE FROM _wm_migration_locks WHERE id = 'schema_migration_lock' AND holder_id = ?`)
+    .bind(holderId)
+    .run()
+    .catch(() => undefined);
+}
+
+async function recordMigrationOutcome(
+  db: D1DatabaseLike,
+  name: string,
+  appliedAt: string,
+  checksumInput: unknown,
+  status: 'applied' | 'failed',
+  errorMessage: string | null
+): Promise<void> {
+  const checksum = sha256Hex(JSON.stringify(checksumInput));
+  await db
+    .prepare(
+      `INSERT INTO _wm_migrations (name, applied_at, checksum, status, error_message)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET
+         applied_at = excluded.applied_at,
+         checksum = excluded.checksum,
+         status = excluded.status,
+         error_message = excluded.error_message`
+    )
+    .bind(name, appliedAt, checksum, status, errorMessage)
+    .run();
+}
+
+export async function getSchemaMigrationStatus(db: D1DatabaseLike): Promise<{
+  required: readonly string[];
+  applied: string[];
+  missing: string[];
+}> {
+  const existingTable = await db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_wm_migrations'`)
+    .first<{ name: string }>();
+
+  if (!existingTable) {
+    return {
+      required: REQUIRED_MIGRATIONS,
+      applied: [],
+      missing: [...REQUIRED_MIGRATIONS],
+    };
+  }
+
+  const info = await db.prepare(`PRAGMA table_info(_wm_migrations)`).all<{ name: string }>();
+  const hasStatus = info.results.some((c) => c.name === 'status');
+  const rows = hasStatus
+    ? await db.prepare(`SELECT name, status FROM _wm_migrations`).all<{ name: string; status?: string }>()
+    : await db.prepare(`SELECT name FROM _wm_migrations`).all<{ name: string; status?: string }>();
+
+  const appliedSet = new Set(
+    rows.results.filter((r) => !hasStatus || !r.status || r.status === 'applied').map((r) => r.name)
+  );
+  const missing = REQUIRED_MIGRATIONS.filter((m) => !appliedSet.has(m));
+  return {
+    required: REQUIRED_MIGRATIONS,
+    applied: REQUIRED_MIGRATIONS.filter((m) => appliedSet.has(m)),
+    missing,
+  };
+}
+
+async function performBootstrap(
+  db: D1DatabaseLike,
+  options?: { disableRuntimeMutations?: boolean }
+): Promise<void> {
+  if (options?.disableRuntimeMutations) {
+    const status = await getSchemaMigrationStatus(db);
+    if (status.missing.length > 0) {
+      throw new Error(
+        `Runtime migrations are disabled (DISABLE_RUNTIME_MIGRATIONS=true), and database is missing required migrations: ${status.missing.join(', ')}. Run wrangler d1 migrations apply first.`
+      );
+    }
+    return;
+  }
+
+  await ensureMigrationTrackingMetadata(db);
+
+  const preCheck = await getSchemaMigrationStatus(db);
+  if (preCheck.missing.length === 0) {
+    return;
+  }
+
+  const holderId = generateUuid();
+  let acquired = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    acquired = await acquireMigrationLock(db, holderId);
+    if (acquired) break;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const recheck = await getSchemaMigrationStatus(db);
+    if (recheck.missing.length === 0) {
+      return;
+    }
+  }
+
+  if (!acquired) {
+    throw new Error('Could not acquire D1 migration lock; another isolate is applying schema updates.');
+  }
+
+  try {
+    const existing = await db.prepare(`SELECT name FROM _wm_migrations WHERE status = 'applied'`).all<{ name: string }>();
+    const applied = new Set(existing.results.map((r) => r.name));
+
+    if (REQUIRED_MIGRATIONS.every((m) => applied.has(m))) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    const executeMigrationStep = async (
+      name: string,
+      checksumSeed: unknown,
+      fn: () => Promise<void>
+    ): Promise<void> => {
+      if (applied.has(name)) return;
+      try {
+        await fn();
+        await recordMigrationOutcome(db, name, now, checksumSeed, 'applied', null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await recordMigrationOutcome(db, name, now, checksumSeed, 'failed', msg).catch(() => undefined);
+        throw err;
+      }
+    };
+
+    await executeMigrationStep('0001_initial.sql', MIGRATION_0001_STATEMENTS, async () => {
+      await runStatements(db, MIGRATION_0001_STATEMENTS);
+    });
+
+    await executeMigrationStep('0002_worker_proxy.sql', MIGRATION_0002_TABLES, async () => {
+      await ensureColumnExists(db, 'cloudflare_accounts', 'workers_dev_subdomain', 'workers_dev_subdomain TEXT');
+      await ensureColumnExists(db, 'account_worker_inventory', 'workers_dev_url', 'workers_dev_url TEXT');
+      await ensureColumnExists(
+        db,
+        'account_worker_inventory',
+        'workers_dev_enabled',
+        'workers_dev_enabled INTEGER NOT NULL DEFAULT 0'
+      );
+      await ensureColumnExists(
+        db,
+        'account_worker_inventory',
+        'proxy_status',
+        "proxy_status TEXT NOT NULL DEFAULT 'unconfigured'"
+      );
+      await ensureColumnExists(db, 'deployments', 'workers_dev_url', 'workers_dev_url TEXT');
+      await runStatements(db, MIGRATION_0002_TABLES);
+    });
+
+    await executeMigrationStep('0003_proxy_operations_and_metrics.sql', MIGRATION_0003_TABLES, async () => {
+      await ensureColumnExists(
+        db,
+        'worker_proxy_mappings',
+        'operation_status',
+        "operation_status TEXT NOT NULL DEFAULT 'Active'"
+      );
+      await runStatements(db, MIGRATION_0003_TABLES);
+    });
+
+    await executeMigrationStep('0004_platform_extensions.sql', MIGRATION_0004_TABLES, async () => {
+      await ensureColumnExists(
+        db,
+        'worker_proxy_mappings',
+        'gateway_policy_json',
+        "gateway_policy_json TEXT NOT NULL DEFAULT '{}'"
+      );
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'jwt_secret_encrypted', 'jwt_secret_encrypted TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'jwt_secret_iv', 'jwt_secret_iv TEXT');
+      await runStatements(db, MIGRATION_0004_TABLES);
+    });
+
+    await executeMigrationStep('0005_identity_and_rbac.sql', MIGRATION_0005_TABLES, async () => {
+      const memberInfo = await db.prepare(`PRAGMA table_info(organization_members)`).all<{ name: string }>();
+      const hasCustomPerms = memberInfo.results.some((col) => col.name === 'custom_permissions_json');
+      if (!hasCustomPerms) {
+        await runStatements(db, [
+          `CREATE TABLE IF NOT EXISTS organization_members_new (
+            id TEXT PRIMARY KEY,
+            organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('super_admin', 'org_admin', 'developer', 'operator', 'viewer')),
+            custom_permissions_json TEXT NOT NULL DEFAULT '{}',
+            invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(organization_id, user_id)
+          )`,
+          `INSERT OR IGNORE INTO organization_members_new (id, organization_id, user_id, role, custom_permissions_json, invited_by, created_at, updated_at)
+           SELECT id, organization_id, user_id, role, '{}', invited_by, created_at, updated_at FROM organization_members`,
+          `DROP TABLE organization_members`,
+          `ALTER TABLE organization_members_new RENAME TO organization_members`,
+          `CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id)`,
+          `CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id)`,
+        ]);
+      }
+      await ensureColumnExists(db, 'users', 'failed_login_attempts', 'failed_login_attempts INTEGER NOT NULL DEFAULT 0');
+      await ensureColumnExists(db, 'users', 'locked_until', 'locked_until TEXT');
+      await ensureColumnExists(db, 'users', 'email_verified_at', 'email_verified_at TEXT');
+      await ensureColumnExists(db, 'users', 'password_updated_at', 'password_updated_at TEXT');
+      await ensureColumnExists(db, 'sessions', 'last_active_at', 'last_active_at TEXT');
+      await ensureColumnExists(db, 'sessions', 'idle_expires_at', 'idle_expires_at TEXT');
+      await ensureColumnExists(db, 'sessions', 'mfa_verified', 'mfa_verified INTEGER NOT NULL DEFAULT 1');
+      await ensureColumnExists(db, 'sessions', 'device_label', 'device_label TEXT');
+      await ensureColumnExists(db, 'sessions', 'auth_method', "auth_method TEXT NOT NULL DEFAULT 'password'");
+      await ensureColumnExists(db, 'cloudflare_accounts', 'alias', 'alias TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'labels_json', "labels_json TEXT NOT NULL DEFAULT '[]'");
+      await ensureColumnExists(db, 'cloudflare_accounts', 'account_group', 'account_group TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'is_default', 'is_default INTEGER NOT NULL DEFAULT 0');
+      await runStatements(db, MIGRATION_0005_TABLES);
+    });
+
+    await executeMigrationStep('0006_rate_limits.sql', MIGRATION_0006_TABLES, async () => {
+      await runStatements(db, MIGRATION_0006_TABLES);
+    });
+
+    await executeMigrationStep('0007_jwt_rotation.sql', ['jwt_prev_secret_encrypted', 'jwt_prev_secret_iv'], async () => {
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'jwt_prev_secret_encrypted', 'jwt_prev_secret_encrypted TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'jwt_prev_secret_iv', 'jwt_prev_secret_iv TEXT');
+    });
+
+    await executeMigrationStep('0008_auth_retention_indexes.sql', MIGRATION_0008_STATEMENTS, async () => {
+      await runStatements(db, MIGRATION_0008_STATEMENTS);
+    });
+
+    await executeMigrationStep('0009_webauthn_challenge_policy.sql', ['webauthn_challenges.user_verification'], async () => {
+      await ensureColumnExists(
+        db,
+        'webauthn_challenges',
+        'user_verification',
+        "user_verification TEXT NOT NULL DEFAULT 'preferred'"
+      );
+    });
+
+    await executeMigrationStep('0010_deployment_reliability.sql', MIGRATION_0010_TABLES, async () => {
+      await runStatements(db, MIGRATION_0010_TABLES);
+    });
+
+    await executeMigrationStep('0011_queue_leases_and_attempts.sql', MIGRATION_0011_TABLES, async () => {
+      await ensureColumnExists(db, 'deployments', 'lease_owner', 'lease_owner TEXT');
+      await ensureColumnExists(db, 'deployments', 'lease_expires_at', 'lease_expires_at TEXT');
+      await ensureColumnExists(db, 'deployments', 'queue_status', "queue_status TEXT NOT NULL DEFAULT 'queued'");
+      await ensureColumnExists(db, 'deployments', 'last_error_at', 'last_error_at TEXT');
+      await ensureColumnExists(db, 'deployments', 'next_retry_at', 'next_retry_at TEXT');
+      await runStatements(db, MIGRATION_0011_TABLES);
+    });
+
+    await executeMigrationStep('0012_security_and_reliability_hardening.sql', MIGRATION_0012_TABLES, async () => {
+      await ensureColumnExists(db, 'git_webhook_deliveries', 'outcome_json', 'outcome_json TEXT');
+      await ensureColumnExists(db, 'git_webhook_deliveries', 'http_status', 'http_status INTEGER');
+      await ensureColumnExists(db, 'users', 'totp_last_counter', 'totp_last_counter INTEGER');
+      await ensureColumnExists(db, 'organizations', 'ai_enabled', 'ai_enabled INTEGER NOT NULL DEFAULT 1');
+      await ensureColumnExists(db, 'deployments', 'cf_etag', 'cf_etag TEXT');
+      await ensureColumnExists(db, 'deployment_versions', 'cf_etag', 'cf_etag TEXT');
+      await ensureColumnExists(db, 'deployment_versions', 'effective_manifest_json', 'effective_manifest_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'last_attempted_sync_at', 'last_attempted_sync_at TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'last_successful_sync_at', 'last_successful_sync_at TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'sync_partial_error', 'sync_partial_error TEXT');
+      await runStatements(db, MIGRATION_0012_TABLES);
+    });
+  } finally {
+    await releaseMigrationLock(db, holderId);
+  }
+}
+
+/**
+ * Ensures an auto-provisioned Cloudflare D1 database has all FlareOS tables and
+ * migrations applied on first isolate boot, unless DISABLE_RUNTIME_MIGRATIONS=true
+ * (in which case it fails closed if any required migration is missing).
+ */
+export async function ensureD1SchemaBootstrapped(
+  db: D1DatabaseLike,
+  options?: { disableRuntimeMutations?: boolean }
+): Promise<void> {
+  if (!options?.disableRuntimeMutations) {
+    const cached = bootstrapPromises.get(db as object);
+    if (cached) {
+      return cached;
+    }
+  }
+  const promise = performBootstrap(db, options).catch((err) => {
+    bootstrapPromises.delete(db as object);
+    throw err;
+  });
+  if (!options?.disableRuntimeMutations) {
+    bootstrapPromises.set(db as object, promise);
+  }
+  return promise;
+}

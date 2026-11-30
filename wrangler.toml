@@ -1,0 +1,70 @@
+name = "clareos"
+main = "src/worker/cloudflare-entry.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[build]
+command = "npm run build"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/_proxy-gateway/*"]
+
+# D1 Relational Database (auto-provisioned & auto-assigned on `wrangler deploy` / Deploy to Cloudflare)
+[[d1_databases]]
+binding = "DB"
+database_name = "clareos-db"
+migrations_dir = "migrations"
+
+# R2 Object Storage for source packages, revisions, and backups (auto-provisioned & auto-assigned)
+[[r2_buckets]]
+binding = "SOURCE_BUCKET"
+bucket_name = "clareos-source-bucket"
+
+# KV Namespace for rate limiting, session caching, and temporary OAuth/proxy state (auto-provisioned & auto-assigned)
+[[kv_namespaces]]
+binding = "APP_KV"
+
+# Optional: Dedicated Cloudflare Queues for high-scale async deployments (requires Workers Paid plan).
+# When omitted, ClareOS automatically executes deployment jobs cleanly via Worker background tasks.
+# [[queues.producers]]
+# binding = "DEPLOY_QUEUE"
+# queue = "clareos-deploy-queue"
+#
+# [[queues.consumers]]
+# queue = "clareos-deploy-queue"
+# max_batch_size = 5
+# max_batch_timeout = 5
+# max_retries = 3
+# dead_letter_queue = "clareos-deploy-dlq"
+
+# Scheduled Worker inventory synchronization (every 15 minutes)
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+ENVIRONMENT = "production"
+ENCRYPTION_KEY_VERSION = "v1"
+ALLOW_AUTO_ENCRYPTION_KEY = "true"
+DEPLOY_MAX_CONCURRENCY = "5"
+DEPLOY_MAX_RETRIES = "3"
+RATE_LIMIT_STRICT = "true"
+CLOUDFLARE_OAUTH_SCOPES = "openid profile email offline_access workers-platform.read workers-platform.write account:read"
+
+# Optional & Recommended Production Secrets (`wrangler secret put <KEY>`):
+# - ENCRYPTION_KEY (optional; if omitted, ClareOS auto-generates and stores a durable 256-bit AES-GCM key in D1/KV)
+# - ENCRYPTION_KEY_PREVIOUS (optional comma-separated previous key(s) during zero-downtime key rotation)
+# - SESSION_SECRET (recommended HMAC-SHA256 secret)
+# - RESEND_API_KEY & EMAIL_FROM (or EMAIL_WEBHOOK_URL / EMAIL_WEBHOOK_SECRET) for password reset & verification emails
+# - CLOUDFLARE_OAUTH_CLIENT_ID / CLOUDFLARE_OAUTH_CLIENT_SECRET
+# - AUTH_GOOGLE_CLIENT_ID / AUTH_GOOGLE_CLIENT_SECRET
+# - AUTH_GITHUB_CLIENT_ID / AUTH_GITHUB_CLIENT_SECRET
+# - AUTH_MICROSOFT_CLIENT_ID / AUTH_MICROSOFT_CLIENT_SECRET
+# - GITHUB_INTEGRATION_CLIENT_ID / GITHUB_INTEGRATION_CLIENT_SECRET
+# - GEMINI_API_KEY
+# - APP_URL (REQUIRED in production; canonical https:// origin for OAuth redirects, WebAuthn RP ID, and email links)
+# - ALLOWED_HOSTS (optional comma-separated Host allowlist, e.g. clareos.example.com)
+# - TRUSTED_PROXIES (optional comma-separated proxy IPs/CIDRs permitted to supply X-Forwarded-* headers)
+

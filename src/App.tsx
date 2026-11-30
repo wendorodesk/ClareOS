@@ -1,0 +1,1216 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bell, Loader2, PanelLeftOpen, Search } from 'lucide-react';
+import { AccountsView } from './components/AccountsView';
+import { AuthView } from './components/AuthView';
+import { DeploymentsView } from './components/DeploymentsView';
+import { DocsView, PublicDocsPage } from './components/DocsView';
+import { GitTriggersView } from './components/GitTriggersView';
+import { HistoryView, VersionsView } from './components/HistoryAndVersionsView';
+import { IdentitySecurityView } from './components/IdentitySecurityView';
+import { LandingView } from './components/LandingView';
+import { CommandPalette } from './components/layout/CommandPalette';
+import { MobileBottomNavbar, MobileTabletHeader } from './components/layout/MobileTabletNav';
+import { ALL_NAV_ITEMS, type NavTab, type PaletteEntry } from './components/layout/navigation';
+import { NotificationDrawer } from './components/layout/NotificationDrawer';
+import { WorkspaceSidebar } from './components/layout/SidebarNav';
+import { MonitoringView, SettingsView, TeamView } from './components/MonitoringAndTeamView';
+import { OrganizationsView } from './components/OrganizationsView';
+import { OverviewView } from './components/OverviewView';
+import { ProjectsView } from './components/ProjectsView';
+import { ResourcesView } from './components/ResourcesView';
+import { WorkerProxyView } from './components/WorkerProxyView';
+import { WorkersView } from './components/WorkersView';
+import { BrandMark } from './components/ui/BrandMark';
+import { FeedbackBanner } from './components/ui/FeedbackBanner';
+import { ToastProvider, useToast } from './components/ui/ToastProvider';
+import { apiFetch, clearAuthTokens, setAuthTokens } from './lib/api';
+import { ALL_DOCS } from './lib/docs-index';
+import {
+  extractVerifyTokenFromLocation,
+  submitOneClickEmailVerification,
+  type EmailVerificationStatus,
+} from './lib/email-verification';
+import {
+  getSavedSidebarMode,
+  isOnboardingDismissed,
+  loadFavorites,
+  loadRecentItems,
+  saveFavorites,
+  saveRecentItems,
+  saveSidebarMode,
+  setOnboardingDismissed as persistOnboardingDismissed,
+  type SavedWorkspaceItem,
+  type SidebarMode,
+} from './lib/preferences';
+import {
+  buildPublicPath,
+  parsePublicLocation,
+  type ParsedPublicLocation,
+  type PublicRouteName,
+} from './lib/routes';
+import {
+  applyThemeToDocument,
+  getSavedThemePreference,
+  resolveTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from './lib/theme';
+import type {
+  AuthUser,
+  CloudflareAccount,
+  DeploymentBatch,
+  DeploymentJob,
+  OrganizationMembership,
+  OverviewMetrics,
+  WorkerProject,
+  WorkspaceNotification,
+} from './types/api';
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AppShell />
+    </ToastProvider>
+  );
+}
+
+function AppShell() {
+  const toast = useToast();
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => getSavedThemePreference());
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveTheme(getSavedThemePreference()));
+
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [organizations, setOrganizations] = useState<OrganizationMembership[]>([]);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => getSavedSidebarMode());
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  // Favorites, Recent & Onboarding
+  const [favorites, setFavorites] = useState<SavedWorkspaceItem[]>([]);
+  const [recentItems, setRecentItems] = useState<SavedWorkspaceItem[]>([]);
+  const [onboardingDismissed, setOnboardingDismissedState] = useState(false);
+
+  // Core workspace state
+  const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [accounts, setAccounts] = useState<CloudflareAccount[]>([]);
+  const [projects, setProjects] = useState<WorkerProject[]>([]);
+  const [deployments, setDeployments] = useState<DeploymentJob[]>([]);
+  const [batches, setBatches] = useState<DeploymentBatch[]>([]);
+  const [notifications, setNotifications] = useState<WorkspaceNotification[]>([]);
+  const [dismissedNotifications, setDismissedNotifications] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('wm_dismissed_notifications');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [preselectedDeployProjectId, setPreselectedDeployProjectId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
+
+  // Command Palette & Notification Drawer state
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [paletteActiveIdx, setPaletteActiveIdx] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [publicLocation, setPublicLocation] = useState<ParsedPublicLocation>(() =>
+    typeof window === 'undefined'
+      ? { route: 'landing', docPath: 'README.md', docAnchor: null }
+      : parsePublicLocation(window.location.pathname, window.location.search, window.location.hash)
+  );
+  const [activeDocPath, setActiveDocPath] = useState(() =>
+    typeof window === 'undefined'
+      ? 'README.md'
+      : parsePublicLocation(window.location.pathname, window.location.search, window.location.hash).docPath
+  );
+  const [activeDocAnchor, setActiveDocAnchor] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : parsePublicLocation(window.location.pathname, window.location.search, window.location.hash).docAnchor
+  );
+  const [emailVerifyStatus, setEmailVerifyStatus] = useState<{
+    status: Exclude<EmailVerificationStatus, 'idle'>;
+    message: string;
+  } | null>(null);
+
+  const navigatePublic = useCallback(
+    (route: PublicRouteName, docPath?: string, docAnchor?: string | null) => {
+      const nextDocPath = docPath || 'README.md';
+      const nextAnchor = docAnchor ?? null;
+      setPublicLocation({ route, docPath: nextDocPath, docAnchor: nextAnchor });
+      if (typeof window !== 'undefined') {
+        const targetUrl = buildPublicPath(route, nextDocPath, nextAnchor);
+        const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (currentUrl !== targetUrl) {
+          window.history.pushState({}, '', targetUrl);
+        }
+        if (!nextAnchor) {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const parsed = parsePublicLocation(window.location.pathname, window.location.search, window.location.hash);
+      setPublicLocation(parsed);
+      if (parsed.route === 'docs') {
+        setActiveDocPath(parsed.docPath);
+        setActiveDocAnchor(parsed.docAnchor);
+        if (user) {
+          setActiveTab('docs');
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [user]);
+
+  // Sync per-org persisted preferences when organization changes
+  useEffect(() => {
+    if (!user?.organizationId) return;
+    setFavorites(loadFavorites(user.organizationId));
+    setRecentItems(loadRecentItems(user.organizationId));
+    setOnboardingDismissedState(isOnboardingDismissed(user.organizationId));
+  }, [user?.organizationId]);
+
+  const recordRecent = useCallback(
+    (entry: Omit<SavedWorkspaceItem, 'timestamp'>) => {
+      if (!user?.organizationId) return;
+      setRecentItems((prev) => {
+        const filtered = prev.filter((i) => i.id !== entry.id);
+        const next: SavedWorkspaceItem[] = [{ ...entry, timestamp: Date.now() }, ...filtered].slice(0, 10);
+        saveRecentItems(next, user.organizationId);
+        return next;
+      });
+    },
+    [user?.organizationId]
+  );
+
+  const toggleFavorite = useCallback(
+    (entry: Omit<SavedWorkspaceItem, 'timestamp'>) => {
+      if (!user?.organizationId) return;
+      setFavorites((prev) => {
+        const exists = prev.some((i) => i.id === entry.id);
+        const next = exists
+          ? prev.filter((i) => i.id !== entry.id)
+          : [{ ...entry, timestamp: Date.now() }, ...prev].slice(0, 20);
+        saveFavorites(next, user.organizationId);
+        return next;
+      });
+    },
+    [user?.organizationId]
+  );
+
+  const handleDismissOnboarding = useCallback(() => {
+    setOnboardingDismissedState(true);
+    persistOnboardingDismissed(true, user?.organizationId);
+  }, [user?.organizationId]);
+
+  const handleRestoreOnboarding = useCallback(() => {
+    setOnboardingDismissedState(false);
+    persistOnboardingDismissed(false, user?.organizationId);
+  }, [user?.organizationId]);
+
+  const navigateToTab = useCallback(
+    (tab: NavTab) => {
+      setActiveTab(tab);
+      if (tab !== 'overview' && tab !== 'docs') {
+        const navMeta = ALL_NAV_ITEMS.find((i) => i.id === tab);
+        if (navMeta) {
+          recordRecent({
+            id: `page:${tab}`,
+            kind: 'page',
+            label: navMeta.label,
+            targetTab: tab,
+          });
+        }
+      }
+    },
+    [recordRecent]
+  );
+
+  const openDoc = useCallback(
+    (docPath: string, anchor?: string | null) => {
+      setActiveDocPath(docPath);
+      setActiveDocAnchor(anchor ?? null);
+      setActiveTab('docs');
+      const foundDoc = ALL_DOCS.find((d) => d.path === docPath);
+      if (foundDoc && docPath !== 'README.md') {
+        recordRecent({
+          id: `doc:${docPath}`,
+          kind: 'doc',
+          label: foundDoc.title,
+          targetTab: 'docs',
+          docPath,
+        });
+      }
+    },
+    [recordRecent]
+  );
+
+  useEffect(() => {
+    setResolvedTheme(applyThemeToDocument(themePreference));
+    if (themePreference !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onMediaChange = () => {
+      setResolvedTheme(applyThemeToDocument('system'));
+    };
+    mq.addEventListener?.('change', onMediaChange);
+    return () => mq.removeEventListener?.('change', onMediaChange);
+  }, [themePreference]);
+
+  const toggleTheme = useCallback(() => {
+    setThemePreference((prev) => {
+      if (prev === 'dark') return 'light';
+      if (prev === 'light') return 'system';
+      return 'dark';
+    });
+  }, []);
+
+  const updateSidebarMode = useCallback((next: SidebarMode) => {
+    setSidebarMode(next);
+    saveSidebarMode(next);
+  }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ notifications: WorkspaceNotification[] }>('/api/monitoring/notifications');
+      setNotifications(res.notifications || []);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    try {
+      setWorkspaceError(null);
+      const [meRes, overviewRes, accountsRes, projectsRes, deploymentsRes, notifRes] = await Promise.all([
+        apiFetch<{ user: AuthUser; organizations?: OrganizationMembership[]; csrfToken: string }>('/api/auth/me'),
+        apiFetch<{ metrics: OverviewMetrics }>('/api/monitoring/overview'),
+        apiFetch<{ accounts: CloudflareAccount[] }>('/api/accounts?pageSize=100'),
+        apiFetch<{ projects: WorkerProject[] }>('/api/projects'),
+        apiFetch<{ deployments: DeploymentJob[]; batches: DeploymentBatch[] }>('/api/deployments?pageSize=50'),
+        apiFetch<{ notifications: WorkspaceNotification[] }>('/api/monitoring/notifications').catch(() => ({
+          notifications: [],
+        })),
+      ]);
+      setAuthTokens(meRes.csrfToken);
+      setUser(meRes.user);
+      if (meRes.organizations) setOrganizations(meRes.organizations);
+      setMetrics(overviewRes.metrics);
+      setAccounts(accountsRes.accounts);
+      setProjects(projectsRes.projects);
+      setDeployments(deploymentsRes.deployments);
+      setBatches(deploymentsRes.batches);
+      setNotifications(notifRes.notifications || []);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to refresh workspace data';
+      setWorkspaceError(message);
+      throw err;
+    }
+  }, []);
+
+  useEffect(() => {
+    apiFetch<{ user: AuthUser; organizations?: OrganizationMembership[]; csrfToken: string; mfaRequired?: boolean }>(
+      '/api/auth/me'
+    )
+      .then((res) => {
+        if (res.mfaRequired) {
+          setUser(null);
+          return;
+        }
+        setAuthTokens(res.csrfToken);
+        setUser(res.user);
+        if (typeof window !== 'undefined') {
+          const initialParsed = parsePublicLocation(
+            window.location.pathname,
+            window.location.search,
+            window.location.hash
+          );
+          if (initialParsed.route === 'docs') {
+            setActiveDocPath(initialParsed.docPath);
+            setActiveDocAnchor(initialParsed.docAnchor);
+            setActiveTab('docs');
+          }
+        }
+        if (res.organizations) setOrganizations(res.organizations);
+        return Promise.all([
+          apiFetch<{ metrics: OverviewMetrics }>('/api/monitoring/overview'),
+          apiFetch<{ accounts: CloudflareAccount[] }>('/api/accounts?pageSize=100'),
+          apiFetch<{ projects: WorkerProject[] }>('/api/projects'),
+          apiFetch<{ deployments: DeploymentJob[]; batches: DeploymentBatch[] }>('/api/deployments?pageSize=50'),
+          apiFetch<{ notifications: WorkspaceNotification[] }>('/api/monitoring/notifications').catch(() => ({
+            notifications: [],
+          })),
+        ])
+          .then(([overviewRes, accountsRes, projectsRes, deploymentsRes, notifRes]) => {
+            setMetrics(overviewRes.metrics);
+            setAccounts(accountsRes.accounts);
+            setProjects(projectsRes.projects);
+            setDeployments(deploymentsRes.deployments);
+            setBatches(deploymentsRes.batches);
+            setNotifications(notifRes.notifications || []);
+          })
+          .catch((err) => {
+            setWorkspaceError(err instanceof Error ? err.message : 'Failed to load workspace resources');
+          });
+      })
+      .catch(() => {
+        setUser(null);
+      })
+      .finally(() => {
+        setCheckingAuth(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const extracted = extractVerifyTokenFromLocation(
+      window.location.search,
+      window.location.pathname,
+      window.location.hash
+    );
+    if (extracted.status === 'absent') return;
+
+    setPublicLocation({ route: 'verify-email', docPath: 'README.md', docAnchor: null });
+    if (extracted.status === 'valid') {
+      setEmailVerifyStatus({
+        status: 'verifying',
+        message: 'Verifying your email address...',
+      });
+    }
+
+    let active = true;
+    submitOneClickEmailVerification({
+      search: window.location.search,
+      pathname: window.location.pathname,
+      hash: window.location.hash,
+      replaceHistory: (cleanedUrl) => {
+        window.history.replaceState({}, '', cleanedUrl);
+      },
+      postVerify: async (token) => {
+        await apiFetch('/api/auth/verify-email', {
+          method: 'POST',
+          body: JSON.stringify({ token }),
+        });
+      },
+    }).then((result) => {
+      if (!active || result.action === 'none') return;
+      if (result.action === 'success') {
+        setEmailVerifyStatus({
+          status: 'success',
+          message: result.message || 'Email address verified.',
+        });
+        apiFetch<{ user: AuthUser; csrfToken?: string; mfaRequired?: boolean }>('/api/auth/me')
+          .then((meRes) => {
+            if (!active || meRes.mfaRequired || !meRes.user) return;
+            setAuthTokens(meRes.csrfToken);
+            setUser(meRes.user);
+          })
+          .catch(() => {
+            // stays on AuthView
+          });
+      } else if (result.action === 'error') {
+        setEmailVerifyStatus({
+          status: 'error',
+          message: result.message || 'Email verification failed.',
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthenticated = async (authedUser: AuthUser) => {
+    setUser(authedUser);
+    if (typeof window !== 'undefined') {
+      const currentParsed = parsePublicLocation(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash
+      );
+      if (currentParsed.route !== 'landing' && currentParsed.route !== 'docs') {
+        window.history.replaceState({}, '', '/');
+      }
+    }
+    await refreshWorkspace().catch(() => {});
+  };
+
+  const handleSwitchOrg = async (organizationId: string) => {
+    if (!organizationId || organizationId === user?.organizationId) return;
+    setSwitchingOrg(true);
+    try {
+      const res = await apiFetch<{ csrfToken: string }>('/api/auth/switch-organization', {
+        method: 'POST',
+        body: JSON.stringify({ organizationId }),
+      });
+      setAuthTokens(res.csrfToken);
+      await refreshWorkspace();
+      const targetOrg = organizations.find((o) => o.organizationId === organizationId);
+      toast.success(`Switched workspace to ${targetOrg?.organizationName || 'selected organization'}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to switch organization');
+    } finally {
+      setSwitchingOrg(false);
+    }
+  };
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      clearAuthTokens();
+      setUser(null);
+      setOrganizations([]);
+      setAccounts([]);
+      setProjects([]);
+      setDeployments([]);
+      setBatches([]);
+      setNotifications([]);
+      setMetrics(null);
+      setPaletteOpen(false);
+      setNotificationsOpen(false);
+      setMobileMenuOpen(false);
+      setPublicLocation({ route: 'login', docPath: 'README.md', docAnchor: null });
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', '/login');
+      }
+    }
+  }, []);
+
+  const handleSyncAll = useCallback(async () => {
+    setSyncingAll(true);
+    try {
+      await apiFetch('/api/workers/sync', { method: 'POST', body: JSON.stringify({}) });
+      await refreshWorkspace();
+      toast.success('Synchronized Cloudflare accounts and Worker inventory.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Account synchronization failed');
+    } finally {
+      setSyncingAll(false);
+    }
+  }, [refreshWorkspace, toast]);
+
+  // Global Cmd+K / Ctrl+K, Cmd+B / Ctrl+B sidebar toggle, & Escape handling
+  useEffect(() => {
+    if (!user) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        setPaletteQuery('');
+        setPaletteActiveIdx(0);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        updateSidebarMode(sidebarMode === 'hidden' ? 'expanded' : sidebarMode === 'expanded' ? 'collapsed' : 'hidden');
+      } else if (e.key === 'Escape') {
+        if (paletteOpen) setPaletteOpen(false);
+        if (notificationsOpen) setNotificationsOpen(false);
+        if (mobileMenuOpen) setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, paletteOpen, notificationsOpen, mobileMenuOpen, sidebarMode, updateSidebarMode]);
+
+  const paletteEntries = useMemo<PaletteEntry[]>(() => {
+    const list: PaletteEntry[] = [];
+
+    for (const fav of favorites) {
+      list.push({
+        id: `fav:${fav.id}`,
+        category: 'Favorite',
+        title: fav.label,
+        subtitle: fav.docPath ? `Pinned Documentation · ${fav.docPath}` : 'Pinned Workspace Page',
+        keywords: `pinned favorite star ${fav.label}`,
+        onSelect: () => {
+          if (fav.docPath) openDoc(fav.docPath);
+          else navigateToTab(fav.targetTab as NavTab);
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    for (const item of ALL_NAV_ITEMS) {
+      list.push({
+        id: `nav:${item.id}`,
+        category: 'Navigation',
+        title: item.label,
+        subtitle: `${item.sectionTitle} · Open ${item.label}`,
+        keywords: item.keywords,
+        onSelect: () => {
+          navigateToTab(item.id);
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    // Settings quick sections
+    list.push(
+      {
+        id: 'setting:theme',
+        category: 'Settings',
+        title: 'Interface Theme (Light / Dark / System)',
+        subtitle: 'Settings · Switch workspace appearance and contrast',
+        keywords: 'appearance dark midnight blue light system theme',
+        onSelect: () => {
+          navigateToTab('settings');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'setting:org-sync',
+        category: 'Settings',
+        title: 'Organization Preferences & Sync Interval',
+        subtitle: 'Settings · Rename workspace or change Cloudflare sync cadence',
+        keywords: 'organization sync interval minutes preferences',
+        onSelect: () => {
+          navigateToTab('settings');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'setting:oauth',
+        category: 'Settings',
+        title: 'Cloudflare OAuth 2.0 & Credential Vault',
+        subtitle: 'Settings · Inspect OAuth redirect URI and encryption posture',
+        keywords: 'oauth redirect uri aes-256 encryption credentials',
+        onSelect: () => {
+          navigateToTab('settings');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'setting:mfa',
+        category: 'Settings',
+        title: 'MFA (TOTP) & WebAuthn Passkeys',
+        subtitle: 'Security & Identity · Configure 2FA, recovery codes, and passkeys',
+        keywords: 'security mfa totp 2fa passkey webauthn sessions',
+        onSelect: () => {
+          navigateToTab('security');
+          setPaletteOpen(false);
+        },
+      }
+    );
+
+    list.push(
+      {
+        id: 'action:sync',
+        category: 'Action',
+        title: 'Sync All Accounts & Workers',
+        subtitle: 'Pull latest Cloudflare Worker inventory across connected accounts',
+        keywords: 'refresh inventory cloudflare',
+        onSelect: () => {
+          setPaletteOpen(false);
+          handleSyncAll();
+        },
+      },
+      {
+        id: 'action:sidebar-expanded',
+        category: 'Action',
+        title: 'Show Expanded Sidebar',
+        subtitle: 'Display full navigation rail with icons and labels',
+        keywords: 'sidebar show expand navigation panel',
+        onSelect: () => {
+          updateSidebarMode('expanded');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:sidebar-collapsed',
+        category: 'Action',
+        title: 'Collapse Sidebar to Icons',
+        subtitle: 'Switch navigation rail to compact icon-only mode',
+        keywords: 'sidebar collapse compact icons',
+        onSelect: () => {
+          updateSidebarMode('collapsed');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:sidebar-hidden',
+        category: 'Action',
+        title: 'Hide Sidebar',
+        subtitle: 'Close sidebar completely and reclaim full workspace width',
+        keywords: 'sidebar hide close full width',
+        onSelect: () => {
+          updateSidebarMode('hidden');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:theme-dark',
+        category: 'Action',
+        title: 'Use Cloud Dark Mode',
+        subtitle: 'Switch ClareOS interface to midnight-blue dark gradient mode',
+        keywords: 'theme appearance dark night midnight blue',
+        onSelect: () => {
+          setThemePreference('dark');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:theme-light',
+        category: 'Action',
+        title: 'Use Light Mode',
+        subtitle: 'Switch ClareOS interface to crisp cloud Light Mode',
+        keywords: 'theme appearance light bright',
+        onSelect: () => {
+          setThemePreference('light');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:theme-system',
+        category: 'Action',
+        title: 'Match System Appearance',
+        subtitle: 'Automatically follow operating system light or dark preference',
+        keywords: 'theme appearance system os auto',
+        onSelect: () => {
+          setThemePreference('system');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:notifications',
+        category: 'Action',
+        title: 'Open Notification Center',
+        subtitle: 'Review deployment errors, expiring tokens, and proxy health alerts',
+        keywords: 'alerts drawer notifications',
+        onSelect: () => {
+          setPaletteOpen(false);
+          setNotificationsOpen(true);
+          refreshNotifications();
+        },
+      }
+    );
+
+    for (const acct of accounts) {
+      list.push({
+        id: `acct:${acct.id}`,
+        category: 'Account',
+        title: acct.alias ? `${acct.alias} (${acct.accountName})` : acct.accountName,
+        subtitle: `${acct.cfAccountId} · ${acct.workerCount} workers · ${acct.status}`,
+        keywords: `${acct.accountGroup || ''} ${(acct.labels || []).join(' ')} ${acct.cfAccountId}`,
+        onSelect: () => {
+          navigateToTab('accounts');
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    for (const proj of projects) {
+      list.push({
+        id: `proj:${proj.id}`,
+        category: 'Project',
+        title: proj.name,
+        subtitle: `${proj.slug} · ${proj.main_module}`,
+        keywords: `${proj.slug} ${proj.description || ''}`,
+        onSelect: () => {
+          navigateToTab('projects');
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    for (const batch of batches.slice(0, 12)) {
+      list.push({
+        id: `batch:${batch.id}`,
+        category: 'Deployment',
+        title: `${batch.project_name} (${batch.environment_name})`,
+        subtitle: `${batch.succeeded_jobs}/${batch.total_jobs} succeeded · ${batch.status}`,
+        keywords: `${batch.project_name} ${batch.status} ${batch.environment_name}`,
+        onSelect: () => {
+          navigateToTab('deployments');
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    // All live Documentation guides
+    for (const doc of ALL_DOCS) {
+      list.push({
+        id: `doc:${doc.path}`,
+        category: 'Documentation',
+        title: doc.title,
+        subtitle: `${doc.section} · ${doc.path}`,
+        keywords: `${doc.headings.map((h) => h.text).join(' ')} ${doc.summary}`,
+        onSelect: () => {
+          openDoc(doc.path);
+          setPaletteOpen(false);
+        },
+      });
+    }
+
+    return list;
+  }, [
+    favorites,
+    accounts,
+    projects,
+    batches,
+    handleSyncAll,
+    refreshNotifications,
+    openDoc,
+    navigateToTab,
+    updateSidebarMode,
+  ]);
+
+  const filteredPalette = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    if (!q) return paletteEntries.slice(0, 14);
+    return paletteEntries
+      .filter(
+        (entry) =>
+          entry.title.toLowerCase().includes(q) ||
+          entry.subtitle.toLowerCase().includes(q) ||
+          entry.category.toLowerCase().includes(q) ||
+          entry.keywords.toLowerCase().includes(q)
+      )
+      .slice(0, 18);
+  }, [paletteEntries, paletteQuery]);
+
+  const activeNotifications = useMemo(
+    () => notifications.filter((n) => !dismissedNotifications.includes(n.id)),
+    [notifications, dismissedNotifications]
+  );
+
+  const dismissNotification = (id: string) => {
+    setDismissedNotifications((prev) => {
+      const next = Array.from(new Set([...prev, id])).slice(-200);
+      window.localStorage.setItem('wm_dismissed_notifications', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const clearAllNotifications = () => {
+    const allIds = notifications.map((n) => n.id);
+    setDismissedNotifications((prev) => {
+      const next = Array.from(new Set([...prev, ...allIds])).slice(-200);
+      window.localStorage.setItem('wm_dismissed_notifications', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const toggleSection = (sectionId: string) => {
+    setCollapsedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  };
+
+  const getNavItemCount = (id: NavTab): number | null => {
+    if (id === 'accounts' && accounts.length > 0) return accounts.length;
+    if (id === 'workers' && metrics && metrics.totalWorkers > 0) return metrics.totalWorkers;
+    if (id === 'projects' && projects.length > 0) return projects.length;
+    return null;
+  };
+
+  if (!user && publicLocation.route === 'docs') {
+    return (
+      <PublicDocsPage
+        activeDocPath={publicLocation.docPath}
+        activeAnchor={publicLocation.docAnchor}
+        onSelectDoc={(docPath, anchor) => navigatePublic('docs', docPath, anchor)}
+        onNavigatePublic={navigatePublic}
+        themePreference={themePreference}
+        onChangeTheme={setThemePreference}
+      />
+    );
+  }
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <BrandMark size="xl" />
+          <div className="space-y-1">
+            <div className="text-sm font-semibold text-stone-900 dark:text-white">ClareOS</div>
+            <div className="flex items-center justify-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-600 dark:text-orange-400" aria-hidden="true" />
+              <span>Loading workspace...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    if (publicLocation.route === 'landing') {
+      return (
+        <LandingView
+          onNavigatePublic={navigatePublic}
+          themePreference={themePreference}
+          onChangeTheme={setThemePreference}
+        />
+      );
+    }
+
+    const authModeMap: Partial<
+      Record<PublicRouteName, 'login' | 'register' | 'forgot' | 'reset' | 'verify_email'>
+    > = {
+      login: 'login',
+      register: 'register',
+      'forgot-password': 'forgot',
+      'reset-password': 'reset',
+      'verify-email': 'verify_email',
+    };
+
+    return (
+      <AuthView
+        initialMode={authModeMap[publicLocation.route] ?? 'login'}
+        onNavigatePublic={navigatePublic}
+        onAuthenticated={handleAuthenticated}
+        themePreference={themePreference}
+        onChangeTheme={setThemePreference}
+        emailVerificationStatus={emailVerifyStatus}
+        onDismissEmailVerification={() => setEmailVerifyStatus(null)}
+      />
+    );
+  }
+
+  const isSidebarHidden = sidebarMode === 'hidden';
+
+  return (
+    <div className="min-h-screen text-stone-900 dark:text-stone-100 flex overflow-x-clip max-w-full">
+      <WorkspaceSidebar
+        user={user}
+        organizations={organizations}
+        switchingOrg={switchingOrg}
+        sidebarMode={sidebarMode}
+        mobileMenuOpen={mobileMenuOpen}
+        activeTab={activeTab}
+        activeDocPath={activeDocPath}
+        favorites={favorites}
+        collapsedSections={collapsedSections}
+        activeNotificationCount={activeNotifications.length}
+        themePreference={themePreference}
+        getNavItemCount={getNavItemCount}
+        onUpdateSidebarMode={updateSidebarMode}
+        onCloseMobileMenu={() => setMobileMenuOpen(false)}
+        onOpenPalette={() => {
+          setPaletteOpen(true);
+          setPaletteQuery('');
+          setPaletteActiveIdx(0);
+        }}
+        onOpenNotifications={() => {
+          setNotificationsOpen(true);
+          refreshNotifications();
+        }}
+        onSwitchOrg={handleSwitchOrg}
+        onToggleSection={toggleSection}
+        onNavigateTab={navigateToTab}
+        onOpenDoc={(path) => openDoc(path)}
+        onToggleFavorite={toggleFavorite}
+        onChangeTheme={setThemePreference}
+        onLogout={handleLogout}
+      />
+
+      {/* Floating Desktop Restore Controls when Sidebar is Hidden */}
+      {isSidebarHidden && (
+        <div className="hidden lg:inline-flex fixed bottom-4 left-4 z-30 items-center gap-1.5 p-1.5 rounded-xl border border-orange-200/90 dark:border-orange-500/30 bg-white/95 dark:bg-[#16100c]/95 backdrop-blur-md shadow-popover">
+          <button
+            type="button"
+            onClick={() => updateSidebarMode('expanded')}
+            aria-label="Show sidebar"
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 hover:from-orange-600 hover:via-orange-500 hover:to-amber-500 text-xs font-medium text-white transition-colors whitespace-nowrap shadow-nav-glow"
+          >
+            <PanelLeftOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Sidebar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPaletteOpen(true);
+              setPaletteQuery('');
+              setPaletteActiveIdx(0);
+            }}
+            aria-label="Open Command Palette"
+            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200/90 dark:border-[#3d291d] text-stone-600 dark:text-stone-300 hover:bg-orange-50/70 dark:hover:bg-orange-500/15 transition-colors"
+          >
+            <Search className="w-4 h-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNotificationsOpen(true);
+              refreshNotifications();
+            }}
+            aria-label="Notifications"
+            className="relative min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200/90 dark:border-[#3d291d] text-stone-600 dark:text-stone-300 hover:bg-orange-50/70 dark:hover:bg-orange-500/15 transition-colors"
+          >
+            <Bell className="w-4 h-4" aria-hidden="true" />
+            {activeNotifications.length > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-semibold tabular-nums flex items-center justify-center">
+                {activeNotifications.length > 9 ? '9+' : activeNotifications.length}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Main Content Area (Custom Mobile/Tablet Header + Navbar on <lg, immediate workspace on lg+) */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip">
+        <MobileTabletHeader
+          user={user}
+          organizations={organizations}
+          switchingOrg={switchingOrg}
+          activeTab={activeTab}
+          activeNotificationCount={activeNotifications.length}
+          themePreference={themePreference}
+          getNavItemCount={getNavItemCount}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+          onOpenPalette={() => {
+            setPaletteOpen(true);
+            setPaletteQuery('');
+            setPaletteActiveIdx(0);
+          }}
+          onOpenNotifications={() => {
+            setNotificationsOpen(true);
+            refreshNotifications();
+          }}
+          onSwitchOrg={handleSwitchOrg}
+          onNavigateTab={navigateToTab}
+          onOpenDoc={(path) => openDoc(path)}
+          onChangeTheme={setThemePreference}
+        />
+
+        <main className={`flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-6 sm:pb-24 md:pb-8 w-full mx-auto space-y-6 ${isSidebarHidden ? 'max-w-[1440px]' : 'max-w-7xl'}`}>
+          {emailVerifyStatus && (
+            <FeedbackBanner
+              variant={
+                emailVerifyStatus.status === 'success'
+                  ? 'success'
+                  : emailVerifyStatus.status === 'error'
+                    ? 'error'
+                    : 'info'
+              }
+              message={emailVerifyStatus.message}
+              action={
+                <button
+                  type="button"
+                  onClick={() => openDoc('troubleshooting/authentication.md')}
+                  className="text-xs font-medium underline whitespace-nowrap"
+                >
+                  Verification Guide
+                </button>
+              }
+              onDismiss={
+                emailVerifyStatus.status !== 'verifying' ? () => setEmailVerifyStatus(null) : undefined
+              }
+            />
+          )}
+
+          {workspaceError && (
+            <FeedbackBanner
+              variant="error"
+              title="Workspace refresh issue"
+              message={workspaceError}
+              onDismiss={() => setWorkspaceError(null)}
+              action={
+                <button
+                  type="button"
+                  onClick={() => refreshWorkspace().catch(() => {})}
+                  className="px-2.5 py-1 rounded-md border border-red-300 dark:border-red-800 font-medium hover:bg-red-100 dark:hover:bg-red-900/40"
+                >
+                  Retry
+                </button>
+              }
+            />
+          )}
+
+          {activeTab === 'overview' && (
+            <OverviewView
+              metrics={metrics}
+              accounts={accounts}
+              deployments={deployments}
+              batches={batches}
+              projectsCount={projects.length}
+              organizationName={user.organizationName}
+              currentUser={user}
+              favorites={favorites}
+              recentItems={recentItems}
+              onboardingDismissed={onboardingDismissed}
+              onDismissOnboarding={handleDismissOnboarding}
+              onRestoreOnboarding={handleRestoreOnboarding}
+              onToggleFavorite={toggleFavorite}
+              onNavigate={(tab) => navigateToTab(tab as NavTab)}
+              onOpenDoc={openDoc}
+              onSyncAll={handleSyncAll}
+              syncing={syncingAll}
+            />
+          )}
+
+          {activeTab === 'accounts' && (
+            <AccountsView
+              accounts={accounts}
+              userRole={user.role}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'workers' && (
+            <WorkersView
+              accounts={accounts}
+              userRole={user.role}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'resources' && (
+            <ResourcesView
+              accounts={accounts}
+              projects={projects}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'projects' && (
+            <ProjectsView
+              projects={projects}
+              accounts={accounts}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+              onNavigateToDeploy={(projId) => {
+                setPreselectedDeployProjectId(projId);
+                navigateToTab('deployments');
+              }}
+            />
+          )}
+
+          {activeTab === 'cicd' && (
+            <GitTriggersView
+              projects={projects}
+              accounts={accounts}
+              userRole={user.role}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'deployments' && (
+            <DeploymentsView
+              projects={projects}
+              accounts={accounts}
+              deployments={deployments}
+              batches={batches}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              preselectedProjectId={preselectedDeployProjectId}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'proxy' && (
+            <WorkerProxyView accounts={accounts} userRole={user.role} onOpenDoc={openDoc} />
+          )}
+
+          {activeTab === 'history' && (
+            <HistoryView batches={batches} deployments={deployments} onOpenDoc={openDoc} />
+          )}
+
+          {activeTab === 'versions' && (
+            <VersionsView
+              projects={projects}
+              userRole={user.role}
+              onOpenDoc={openDoc}
+              onRollbackStarted={async () => {
+                await refreshWorkspace();
+                navigateToTab('deployments');
+              }}
+            />
+          )}
+
+          {activeTab === 'monitoring' && (
+            <MonitoringView metrics={metrics} accounts={accounts} userRole={user.role} onOpenDoc={openDoc} />
+          )}
+
+          {activeTab === 'organizations' && (
+            <OrganizationsView
+              currentUser={user}
+              onSwitchedOrganization={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'team' && <TeamView currentUser={user} onOpenDoc={openDoc} />}
+
+          {activeTab === 'security' && (
+            <IdentitySecurityView currentUser={user} onUserUpdated={refreshWorkspace} onOpenDoc={openDoc} />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              currentUser={user}
+              theme={resolvedTheme}
+              themePreference={themePreference}
+              onChangeTheme={setThemePreference}
+              onToggleTheme={toggleTheme}
+              onOrganizationUpdated={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'docs' && (
+            <DocsView
+              activeDocPath={activeDocPath}
+              activeAnchor={activeDocAnchor}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              onSelectDoc={(path, anchor) => {
+                openDoc(path, anchor);
+              }}
+            />
+          )}
+        </main>
+
+        <MobileBottomNavbar
+          activeTab={activeTab}
+          mobileMenuOpen={mobileMenuOpen}
+          getNavItemCount={getNavItemCount}
+          onNavigateTab={navigateToTab}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+        />
+      </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        query={paletteQuery}
+        activeIdx={paletteActiveIdx}
+        entries={filteredPalette}
+        onClose={() => setPaletteOpen(false)}
+        onQueryChange={setPaletteQuery}
+        onActiveIdxChange={setPaletteActiveIdx}
+      />
+
+      <NotificationDrawer
+        open={notificationsOpen}
+        organizationName={user.organizationName}
+        notifications={activeNotifications}
+        onClose={() => setNotificationsOpen(false)}
+        onRefresh={refreshNotifications}
+        onDismiss={dismissNotification}
+        onClearAll={clearAllNotifications}
+        onInspect={navigateToTab}
+      />
+    </div>
+  );
+}
