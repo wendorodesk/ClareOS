@@ -108,4 +108,8 @@ jobs:
           category: '/language:javascript-typescript'
 
       - name: Dependency audit
-        run: bun pm ls --all >/dev/null
+        run: |
+          if [ ! -f bun.lock ] && [ ! -f bun.lockb ]; then
+            bun install --lockfile-only
+          fi
+          bun pm ls --all >/dev/null
