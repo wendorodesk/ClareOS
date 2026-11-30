@@ -16,7 +16,7 @@ import {
 import type { SavedWorkspaceItem, SidebarMode } from '../../lib/preferences';
 import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../../types/api';
-import { BrandMark } from '../ui/BrandMark';
+import { BrandMark, BrandWordmark } from '../ui/BrandMark';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { MobileTabletDrawer } from './MobileTabletNav';
 import { getInitials, NAV_SECTIONS, type NavTab } from './navigation';
@@ -278,19 +278,10 @@ export function WorkspaceSidebar({
             <button
               type="button"
               onClick={() => onNavigateTab('overview')}
+              aria-label="ClareOS Overview"
               className="flex items-center gap-2.5 min-w-0 text-left"
             >
-              <BrandMark size="sm" />
-              {!isSidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="font-bold text-sm tracking-tight whitespace-nowrap text-stone-900 dark:text-white leading-tight">
-                    ClareOS
-                  </div>
-                  <div className="text-[10px] text-orange-600 dark:text-orange-400 font-medium truncate leading-tight">
-                    Cloud Control Plane
-                  </div>
-                </div>
-              )}
+              {isSidebarCollapsed ? <BrandMark size="sm" /> : <BrandWordmark size="sidebar" />}
             </button>
 
             {!isSidebarCollapsed && (

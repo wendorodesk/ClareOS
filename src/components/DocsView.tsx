@@ -38,7 +38,7 @@ import {
 import type { SavedWorkspaceItem } from '../lib/preferences';
 import { safeDecodeURIComponent, type PublicRouteName } from '../lib/routes';
 import type { ThemePreference } from '../lib/theme';
-import { BrandMark } from './ui/BrandMark';
+import { BrandWordmark } from './ui/BrandMark';
 import { Button } from './ui/Button';
 import { Card, ICON_BADGE_CLASSES, type CardVariant } from './ui/Card';
 import { Input } from './ui/FormControls';
@@ -1111,10 +1111,10 @@ export function PublicDocsPage({
           <button
             type="button"
             onClick={() => onNavigatePublic('landing')}
-            className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            aria-label="ClareOS Home"
+            className="inline-flex items-center text-left whitespace-nowrap shrink-0"
           >
-            <BrandMark size="sm" />
-            <span className="font-bold text-base tracking-tight text-stone-900 dark:text-white">ClareOS</span>
+            <BrandWordmark size="sm" />
           </button>
 
           <nav
@@ -1245,6 +1245,14 @@ export function PublicDocsPage({
       <footer className="border-t border-stone-200 dark:border-[#35241a] bg-white/90 dark:bg-[#0e0906]/95 mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-stone-500 dark:text-stone-400">
           <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigatePublic('landing')}
+              aria-label="ClareOS Home"
+              className="inline-flex items-center shrink-0 mr-1"
+            >
+              <BrandWordmark size="xs" />
+            </button>
             <button type="button" onClick={() => onNavigatePublic('landing')} className="hover:text-orange-600 dark:hover:text-orange-300 font-medium">
               Home
             </button>

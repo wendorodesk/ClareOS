@@ -22,7 +22,7 @@ import {
 import type { SavedWorkspaceItem } from '../../lib/preferences';
 import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../../types/api';
-import { BrandMark } from '../ui/BrandMark';
+import { BrandWordmark } from '../ui/BrandMark';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { ALL_NAV_ITEMS, getInitials, NAV_SECTIONS, type NavTab } from './navigation';
 
@@ -100,29 +100,20 @@ export function MobileTabletHeader({
           <button
             type="button"
             onClick={() => onNavigateTab('overview')}
-            className="flex items-center gap-2 min-w-0 text-left"
+            aria-label="ClareOS Overview"
+            className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0 text-left"
           >
-            <BrandMark size="sm" />
-            <div className="min-w-0">
+            <BrandWordmark size="xs" />
+            {currentMeta && (
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-bold text-sm tracking-tight text-stone-900 dark:text-white whitespace-nowrap">
-                  ClareOS
+                <span className="hidden sm:inline text-stone-300 dark:text-stone-600 text-xs" aria-hidden="true">
+                  /
                 </span>
-                {currentMeta && (
-                  <>
-                    <span className="hidden xs:inline sm:inline text-stone-300 dark:text-stone-600 text-xs" aria-hidden="true">
-                      /
-                    </span>
-                    <span className="hidden sm:inline text-xs font-medium text-orange-700 dark:text-orange-300 truncate max-w-[160px]">
-                      {currentMeta.label}
-                    </span>
-                  </>
-                )}
+                <span className="text-[10px] sm:text-xs font-medium text-orange-700 dark:text-orange-300 truncate max-w-[115px] sm:max-w-[160px] leading-tight">
+                  {currentMeta.label}
+                </span>
               </div>
-              <div className="sm:hidden text-[11px] font-medium text-orange-700 dark:text-orange-300 truncate leading-tight max-w-[130px]">
-                {currentMeta?.label ?? 'Workspace'}
-              </div>
-            </div>
+            )}
           </button>
         </div>
 
@@ -409,14 +400,8 @@ export function MobileTabletDrawer({
       <aside className="relative w-[min(21rem,90vw)] md:w-[22rem] bg-white dark:bg-[#140d09] border-r border-stone-200 dark:border-[#35241a] flex flex-col z-10 h-full h-dvh max-h-dvh overflow-hidden shadow-popover">
         {/* Drawer Header */}
         <div className="h-14 px-4 border-b border-stone-200 dark:border-[#35241a] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <BrandMark size="sm" />
-            <div>
-              <div className="font-bold text-sm text-stone-900 dark:text-white leading-tight">ClareOS</div>
-              <div className="text-[10px] text-orange-600 dark:text-orange-400 font-medium leading-tight">
-                Cloud Control Plane
-              </div>
-            </div>
+          <div className="flex items-center min-w-0">
+            <BrandWordmark size="sm" />
           </div>
           <button
             type="button"

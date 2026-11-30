@@ -27,7 +27,7 @@ import {
 import { DOC_HUB_CATEGORIES, type DocHubCategory } from '../lib/docs-index';
 import type { PublicRouteName } from '../lib/routes';
 import type { ThemePreference } from '../lib/theme';
-import { BrandMark, BrandWordmark } from './ui/BrandMark';
+import { BrandWordmark } from './ui/BrandMark';
 import { Button } from './ui/Button';
 import { Card, ICON_BADGE_CLASSES, type CardVariant } from './ui/Card';
 import { ThemeSwitcher } from './ui/ThemeSwitcher';
@@ -104,10 +104,10 @@ export function LandingView({
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            aria-label="ClareOS Home"
+            className="inline-flex items-center text-left whitespace-nowrap shrink-0"
           >
-            <BrandMark size="sm" />
-            <span className="font-bold text-base tracking-tight text-stone-900 dark:text-white">ClareOS</span>
+            <BrandWordmark size="sm" />
           </button>
 
           {/* Zone 2: Clean single-line navigation links */}
@@ -901,9 +901,8 @@ export function LandingView({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
             <div className="space-y-3">
-              <div className="flex items-center gap-2.5">
-                <BrandMark size="sm" />
-                <span className="font-bold text-sm text-stone-900 dark:text-white">ClareOS</span>
+              <div className="flex items-center">
+                <BrandWordmark size="sm" />
               </div>
               <p className="text-stone-600 dark:text-stone-400 leading-relaxed">
                 Centralized multi-account Cloudflare Worker control plane, source workspace, and gateway proxy.

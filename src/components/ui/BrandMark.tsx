@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Cloud } from 'lucide-react';
 
 export const CLAREOS_LOGO_SRC = '/brand/clareos-logo.png';
-export const CLAREOS_WORDMARK_SRC =
-  '/assets/aistudio/4b9ee5cb-daea-4ebb-90e4-0a2686a8d349-removebg-preview__1__bb9695c6.png';
+export const CLAREOS_LIGHT_LOGO_SRC = '/assets/aistudio/clareos-light-logo_bb9695c6.png';
+export const CLAREOS_DARK_LOGO_SRC = '/assets/aistudio/clareos-dark-logo_f64c9d70.png';
+export const CLAREOS_WORDMARK_SRC = CLAREOS_LIGHT_LOGO_SRC;
 
 interface BrandMarkProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -42,6 +43,8 @@ export function BrandMark({ size = 'md', className = '' }: BrandMarkProps) {
     <img
       src={CLAREOS_LOGO_SRC}
       alt="ClareOS logo"
+      width={1254}
+      height={1254}
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
       className={`${SIZE_CLASSES[size]} object-cover shrink-0 shadow-sm ring-1 ring-black/5 dark:ring-white/10 ${className}`}
@@ -50,35 +53,76 @@ export function BrandMark({ size = 'md', className = '' }: BrandMarkProps) {
 }
 
 interface BrandWordmarkProps {
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'sidebar';
   className?: string;
 }
 
-const WORDMARK_HEIGHT_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>, string> = {
-  sm: 'h-7 sm:h-8',
-  md: 'h-9 sm:h-10',
-  lg: 'h-10 sm:h-12',
+const LIGHT_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>, string> = {
+  xs: 'h-5 sm:h-6 w-auto',
+  sm: 'h-7 w-auto',
+  md: 'h-9 sm:h-10 w-auto',
+  lg: 'h-10 sm:h-12 w-auto',
+  sidebar: 'w-[164px] h-[45px]',
+};
+
+const DARK_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>, string> = {
+  xs: 'h-6 sm:h-7 w-auto',
+  sm: 'h-8 w-auto',
+  md: 'h-11 sm:h-12 w-auto',
+  lg: 'h-12 sm:h-14 w-auto',
+  sidebar: 'w-[164px] h-[52px]',
 };
 
 export function BrandWordmark({ size = 'md', className = '' }: BrandWordmarkProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [lightFailed, setLightFailed] = useState(false);
+  const [darkFailed, setDarkFailed] = useState(false);
 
-  if (imgFailed) {
+  const fallbackMarkSize = size === 'xs' || size === 'sm' || size === 'sidebar' ? 'sm' : 'md';
+
+  if (lightFailed && darkFailed) {
     return (
       <div className={`inline-flex items-center gap-2.5 ${className}`}>
-        <BrandMark size={size === 'sm' ? 'sm' : 'md'} />
+        <BrandMark size={fallbackMarkSize} />
         <span className="font-bold text-xl tracking-tight text-stone-900 dark:text-white">Clare-OS</span>
       </div>
     );
   }
 
   return (
-    <img
-      src={CLAREOS_WORDMARK_SRC}
-      alt="Clare-OS"
-      referrerPolicy="no-referrer"
-      onError={() => setImgFailed(true)}
-      className={`${WORDMARK_HEIGHT_CLASSES[size]} w-auto object-contain select-none bg-transparent dark:brightness-125 dark:drop-shadow-[0_1px_10px_rgba(255,255,255,0.18)] ${className}`}
-    />
+    <span className={`inline-flex items-center shrink-0 ${className}`}>
+      {!lightFailed ? (
+        <img
+          src={CLAREOS_LIGHT_LOGO_SRC}
+          alt="Clare-OS"
+          width={953}
+          height={262}
+          referrerPolicy="no-referrer"
+          onError={() => setLightFailed(true)}
+          className={`${LIGHT_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent block dark:hidden`}
+        />
+      ) : (
+        <span className="inline-flex dark:hidden items-center gap-2">
+          <BrandMark size={fallbackMarkSize} />
+          <span className="font-bold text-lg tracking-tight text-stone-900">Clare-OS</span>
+        </span>
+      )}
+
+      {!darkFailed ? (
+        <img
+          src={CLAREOS_DARK_LOGO_SRC}
+          alt="Clare-OS"
+          width={2172}
+          height={724}
+          referrerPolicy="no-referrer"
+          onError={() => setDarkFailed(true)}
+          className={`${DARK_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent hidden dark:block`}
+        />
+      ) : (
+        <span className="hidden dark:inline-flex items-center gap-2">
+          <BrandMark size={fallbackMarkSize} />
+          <span className="font-bold text-lg tracking-tight text-white">Clare-OS</span>
+        </span>
+      )}
+    </span>
   );
 }

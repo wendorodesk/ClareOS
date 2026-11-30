@@ -19,7 +19,7 @@ import { apiFetch, setAuthTokens } from '../lib/api';
 import type { PublicRouteName } from '../lib/routes';
 import type { ThemePreference } from '../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../types/api';
-import { BrandMark, BrandWordmark } from './ui/BrandMark';
+import { BrandWordmark } from './ui/BrandMark';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { FeedbackBanner } from './ui/FeedbackBanner';
@@ -457,12 +457,10 @@ export function AuthView({
                 setMobileNavOpen(false);
                 onNavigatePublic?.('landing');
               }}
-              className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+              aria-label="ClareOS Home"
+              className="flex items-center text-left whitespace-nowrap shrink-0"
             >
-              <BrandMark size="md" />
-              <span className="font-bold text-base tracking-tight text-stone-900 dark:text-white">
-                ClareOS
-              </span>
+              <BrandWordmark size="sm" />
             </button>
           </div>
 
