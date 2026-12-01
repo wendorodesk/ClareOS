@@ -171,14 +171,24 @@ export function HealthMonitorsTab({
     setError(null);
     try {
       const res = await apiFetch<{
-        summary: { executed: number; healthy: number; degraded: number; failed: number; unavailable: number };
+        summary: {
+          dueCount: number;
+          executedCount: number;
+          skippedLockedCount: number;
+          healthyCount: number;
+          degradedCount: number;
+          failedCount: number;
+          unavailableCount: number;
+          incidentsOpened: number;
+          incidentsResolved: number;
+        };
       }>('/api/monitoring/monitors/run-scheduled', {
         method: 'POST',
         body: JSON.stringify({ forceDue }),
       });
       const s = res.summary;
       toast.success(
-        `Monitor sweep finished: ${s.executed} checked (${s.healthy} healthy, ${s.degraded} degraded, ${s.failed} failed, ${s.unavailable} unavailable).`
+        `Monitor sweep finished: ${s.executedCount} checked (${s.healthyCount} healthy, ${s.degradedCount} degraded, ${s.failedCount} failed, ${s.unavailableCount} unavailable${s.skippedLockedCount > 0 ? `, ${s.skippedLockedCount} locked` : ''}).`
       );
       await loadMonitors();
     } catch (err) {

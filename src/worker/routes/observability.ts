@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { CloudflareApiException, queryAnalyticsEngineSql } from '../../integrations/cloudflare';
+import { CloudflareApiClient } from '../cloudflare-api';
 import { redactSecrets } from '../crypto';
-import { authMiddleware, getClientIp, recordAuditLog, requirePermission, requireVerifiedEmail } from '../security';
+import { authMiddleware, checkRateLimit, getClientIp, recordAuditLog, requirePermission, requireVerifiedEmail } from '../security';
 import {
   ALL_ALERT_EVENTS,
   createAlertWebhook,
@@ -30,6 +31,7 @@ const createTailSchema = z.object({
   filters: z
     .object({
       status: z.enum(['all', 'ok', 'error']).optional(),
+      level: z.enum(['all', 'error', 'warn', 'info']).optional(),
       search: z.string().max(120).optional(),
     })
     .optional(),
@@ -185,6 +187,14 @@ observabilityRoutes.get('/api/observability/tails', authMiddleware(), requirePer
 
 observabilityRoutes.post('/api/observability/tails', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
   const auth = c.get('auth');
+  const rl = await checkRateLimit(c.env, `tail-create:${auth.organizationId}:${auth.userId}`, 20, 60);
+  if (rl.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!rl.allowed) {
+    return c.json({ error: 'Too many Live Tail session requests. Please wait a minute and retry.' }, 429);
+  }
+
   const body = await c.req.json().catch(() => null);
   const parsed = createTailSchema.safeParse(body);
   if (!parsed.success) {
@@ -206,13 +216,29 @@ observabilityRoutes.post('/api/observability/tails', authMiddleware(), requireVe
     return c.json({ session }, 201);
   } catch (err) {
     const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to start live tail session');
-    const status = /not found/i.test(msg) ? 404 : /concurrent|maximum/i.test(msg) ? 429 : 400;
+    const status = /not found/i.test(msg)
+      ? 404
+      : /permission|unauthorized|forbidden|401|403/i.test(msg)
+        ? 403
+        : /concurrent|maximum/i.test(msg)
+          ? 429
+          : /currently (?:disconnected|error|expired)|reconnect the account/i.test(msg)
+            ? 409
+            : 400;
     return c.json({ error: msg }, status as 400);
   }
 });
 
 observabilityRoutes.get('/api/observability/tails/:id/stream', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
   const auth = c.get('auth');
+  const rl = await checkRateLimit(c.env, `tail-stream:${auth.organizationId}:${auth.userId}`, 30, 60);
+  if (rl.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!rl.allowed) {
+    return c.json({ error: 'Live Tail stream connection rate limit exceeded. Please wait briefly and reconnect.' }, 429);
+  }
+
   const id = c.req.param('id') || '';
   return createTailSseStreamResponse(c.env, auth.organizationId, id, c.req.raw.signal);
 });

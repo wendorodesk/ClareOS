@@ -1,14 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  FileText,
+  Globe,
   Info,
   MessageSquarePlus,
   RefreshCw,
+  Rocket,
   ShieldAlert,
   Stethoscope,
+  Terminal,
 } from 'lucide-react';
 import { apiFetch, formatDateTime, formatRelativeTime } from '../../lib/api';
 import type {
@@ -25,16 +31,61 @@ import { Input, Select } from '../ui/FormControls';
 import { TableSkeleton } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
 
+interface IncidentRelatedCheckRow {
+  id: string;
+  target_url: string;
+  source_type: string;
+  check_status: string;
+  http_status: number | null;
+  response_time_ms: number | null;
+  ssl_status: string | null;
+  dns_status: string | null;
+  route_status: string | null;
+  error_message: string | null;
+  is_scheduled: number;
+  degraded_reason: string | null;
+  tls_expires_at: string | null;
+  checked_at: string;
+}
+
+interface IncidentRelatedDeploymentRow {
+  id: string;
+  target_script_name: string;
+  environment_name: string;
+  status: string;
+  error_code: string | null;
+  error_message: string | null;
+  cf_version_id: string | null;
+  created_at: string;
+  completed_at: string | null;
+  account_name: string;
+}
+
+interface IncidentDetailBundle {
+  events: MonitoringIncidentEventRecord[];
+  relatedChecks: IncidentRelatedCheckRow[];
+  relatedDeployments: IncidentRelatedDeploymentRow[];
+}
+
 interface IncidentsTabProps {
   canWrite: boolean;
   onOpenDiagnoseIncident: (incidentId: string) => void;
+  onOpenApplication?: (projectId: string) => void;
+  onOpenDeployments?: (projectId: string) => void;
+  onOpenDomains?: () => void;
+  onOpenLogs?: (projectId: string | null) => void;
+  onOpenLiveTail?: (scriptName: string | null) => void;
 }
 
-function renderNotificationSummary(notificationStatus: Record<string, unknown>): string {
+function summarizeNotifications(notificationStatus: Record<string, unknown>): {
+  text: string;
+  hasFailure: boolean;
+} {
   const webhooks = (notificationStatus?.webhooks || {}) as {
     attempted?: number;
     delivered?: number;
     failed?: number;
+    results?: Array<{ webhookName?: string; status?: string; errorMessage?: string | null }>;
   };
   const email = (notificationStatus?.email || {}) as {
     status?: string;
@@ -42,28 +93,51 @@ function renderNotificationSummary(notificationStatus: Record<string, unknown>):
     errorMessage?: string | null;
   };
   const parts: string[] = [];
+  let hasFailure = false;
+
   if (typeof webhooks.attempted === 'number') {
     if (webhooks.attempted === 0) {
       parts.push('Webhooks: none configured');
     } else {
       parts.push(`Webhooks: ${webhooks.delivered ?? 0}/${webhooks.attempted} delivered`);
+      if ((webhooks.failed ?? 0) > 0) {
+        hasFailure = true;
+        const failedDetail = (webhooks.results || [])
+          .filter((r) => r.status === 'failed')
+          .map((r) => `${r.webhookName || 'webhook'}: ${r.errorMessage || 'failed'}`)
+          .join(', ');
+        if (failedDetail) parts.push(`(${failedDetail})`);
+      }
     }
   }
   if (email.status) {
     if (email.status === 'sent') {
       parts.push(`Email: sent to ${email.recipient || 'recipient'}`);
     } else if (email.status === 'failed') {
+      hasFailure = true;
       parts.push(`Email delivery failed${email.errorMessage ? ` (${email.errorMessage})` : ''}`);
     } else if (email.status === 'not_configured') {
+      hasFailure = true;
       parts.push('Email: provider not configured');
     } else {
       parts.push(`Email: ${email.status}`);
     }
   }
-  return parts.length > 0 ? parts.join(' · ') : 'No external notification channels invoked';
+  return {
+    text: parts.length > 0 ? parts.join(' · ') : 'No external notification channels invoked',
+    hasFailure,
+  };
 }
 
-export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabProps) {
+export function IncidentsTab({
+  canWrite,
+  onOpenDiagnoseIncident,
+  onOpenApplication,
+  onOpenDeployments,
+  onOpenDomains,
+  onOpenLogs,
+  onOpenLiveTail,
+}: IncidentsTabProps) {
   const toast = useToast();
   const [incidents, setIncidents] = useState<MonitoringIncidentRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +146,7 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
   const [severityFilter, setSeverityFilter] = useState<'all' | IncidentSeverity>('all');
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [eventsByIncident, setEventsByIncident] = useState<Record<string, MonitoringIncidentEventRecord[]>>({});
+  const [detailsByIncident, setDetailsByIncident] = useState<Record<string, IncidentDetailBundle>>({});
   const [noteInput, setNoteInput] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -98,12 +172,22 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
     loadIncidents().catch(() => undefined);
   }, [loadIncidents]);
 
-  const loadTimeline = async (incidentId: string) => {
+  const loadDetails = async (incidentId: string) => {
     try {
-      const res = await apiFetch<{ incident: MonitoringIncidentRecord; events: MonitoringIncidentEventRecord[] }>(
-        `/api/monitoring/incidents/${encodeURIComponent(incidentId)}`
-      );
-      setEventsByIncident((prev) => ({ ...prev, [incidentId]: res.events || [] }));
+      const res = await apiFetch<{
+        incident: MonitoringIncidentRecord;
+        events: MonitoringIncidentEventRecord[];
+        relatedChecks?: IncidentRelatedCheckRow[];
+        relatedDeployments?: IncidentRelatedDeploymentRow[];
+      }>(`/api/monitoring/incidents/${encodeURIComponent(incidentId)}`);
+      setDetailsByIncident((prev) => ({
+        ...prev,
+        [incidentId]: {
+          events: res.events || [],
+          relatedChecks: res.relatedChecks || [],
+          relatedDeployments: res.relatedDeployments || [],
+        },
+      }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to load incident timeline.');
     }
@@ -115,7 +199,7 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
       return;
     }
     setExpandedId(incidentId);
-    await loadTimeline(incidentId);
+    await loadDetails(incidentId);
   };
 
   const handleTransition = async (incidentId: string, status: IncidentStatus) => {
@@ -128,7 +212,7 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
       toast.success(`Incident marked ${status}.`);
       await loadIncidents();
       if (expandedId === incidentId) {
-        await loadTimeline(incidentId);
+        await loadDetails(incidentId);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update incident status.');
@@ -148,7 +232,7 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
       });
       setNoteInput('');
       toast.success('Incident note added.');
-      await loadTimeline(incidentId);
+      await loadDetails(incidentId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to add note.');
     } finally {
@@ -165,7 +249,7 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
             <span>Incidents &amp; Automated Recovery</span>
           </h3>
           <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Deduplicated outage and degradation incidents opened after threshold failures, with auto-recovery and operator workflow.
+            Deduplicated outage and degradation incidents opened after threshold failures, with deployment correlation, related checks, and auto-recovery.
           </p>
         </div>
 
@@ -217,7 +301,9 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
         <div className="space-y-3">
           {incidents.map((inc) => {
             const isExpanded = expandedId === inc.id;
-            const events = eventsByIncident[inc.id] || [];
+            const detail = detailsByIncident[inc.id];
+            const notifSummary = summarizeNotifications(inc.notificationStatus);
+
             return (
               <Card key={inc.id} padding="md">
                 <div className="space-y-3">
@@ -256,7 +342,44 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
                         <span>Failures: {inc.failureCount} ({inc.consecutiveFailures} consecutive)</span>
                         <span>· First seen {formatRelativeTime(inc.firstSeenAt)}</span>
                         <span>· Last seen {formatRelativeTime(inc.lastSeenAt)}</span>
-                        <span>· {renderNotificationSummary(inc.notificationStatus)}</span>
+                        {inc.targetUrl && <span className="font-mono">· {inc.targetUrl}</span>}
+                        <span className={notifSummary.hasFailure ? 'text-amber-700 dark:text-amber-300 font-medium' : ''}>
+                          · {notifSummary.text}
+                        </span>
+                      </div>
+
+                      {/* Deep Links to Affected Subsystems */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {inc.projectId && onOpenApplication && (
+                          <Button variant="ghost" size="xs" onClick={() => onOpenApplication(inc.projectId!)}>
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            <span>Application</span>
+                          </Button>
+                        )}
+                        {inc.projectId && onOpenDeployments && (
+                          <Button variant="ghost" size="xs" onClick={() => onOpenDeployments(inc.projectId!)}>
+                            <Rocket className="w-3 h-3" aria-hidden="true" />
+                            <span>Deployments</span>
+                          </Button>
+                        )}
+                        {onOpenDomains && (
+                          <Button variant="ghost" size="xs" onClick={onOpenDomains}>
+                            <Globe className="w-3 h-3" aria-hidden="true" />
+                            <span>Domains</span>
+                          </Button>
+                        )}
+                        {onOpenLogs && (
+                          <Button variant="ghost" size="xs" onClick={() => onOpenLogs(inc.projectId)}>
+                            <FileText className="w-3 h-3" aria-hidden="true" />
+                            <span>Unified Logs</span>
+                          </Button>
+                        )}
+                        {onOpenLiveTail && (
+                          <Button variant="ghost" size="xs" onClick={() => onOpenLiveTail(inc.projectSlug)}>
+                            <Terminal className="w-3 h-3" aria-hidden="true" />
+                            <span>Live Tail</span>
+                          </Button>
+                        )}
                       </div>
                     </div>
 
@@ -306,39 +429,126 @@ export function IncidentsTab({ canWrite, onOpenDiagnoseIncident }: IncidentsTabP
                         onClick={() => handleToggleExpand(inc.id)}
                       >
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{isExpanded ? 'Hide Timeline' : 'Timeline'}</span>
+                        <span>{isExpanded ? 'Hide Details' : 'Timeline & Correlation'}</span>
                       </Button>
                     </div>
                   </div>
 
                   {isExpanded && (
-                    <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
-                      {events.length === 0 ? (
-                        <div className="text-zinc-500 dark:text-zinc-400">Loading timeline events...</div>
+                    <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+                      {!detail ? (
+                        <div className="text-zinc-500 dark:text-zinc-400">Loading timeline &amp; correlated telemetry...</div>
                       ) : (
-                        <div className="space-y-1.5">
-                          {events.map((ev) => (
-                            <div
-                              key={ev.id}
-                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-zinc-100 dark:border-zinc-800/60 last:border-b-0"
-                            >
-                              <div>
-                                <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 mr-2">
-                                  [{ev.eventType}]
-                                </span>
-                                <span className="text-zinc-800 dark:text-zinc-200">{ev.message}</span>
-                                {(ev.actorName || ev.actorEmail) && (
-                                  <span className="text-zinc-500 dark:text-zinc-400 ml-2">
-                                    by {ev.actorName || ev.actorEmail}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
-                                {formatDateTime(ev.createdAt)}
-                              </span>
+                        <>
+                          {/* Timeline Events */}
+                          <div className="space-y-1.5">
+                            <div className="font-semibold text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                              Incident Timeline ({detail.events.length})
                             </div>
-                          ))}
-                        </div>
+                            {detail.events.length === 0 ? (
+                              <div className="text-zinc-500 dark:text-zinc-400">No timeline events recorded.</div>
+                            ) : (
+                              detail.events.map((ev) => (
+                                <div
+                                  key={ev.id}
+                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-zinc-100 dark:border-zinc-800/60 last:border-b-0"
+                                >
+                                  <div>
+                                    <span
+                                      className={`font-mono text-[11px] mr-2 ${
+                                        ev.eventType === 'notification_failed'
+                                          ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                                          : 'text-zinc-500 dark:text-zinc-400'
+                                      }`}
+                                    >
+                                      [{ev.eventType}]
+                                    </span>
+                                    <span className="text-zinc-800 dark:text-zinc-200">{ev.message}</span>
+                                    {(ev.actorName || ev.actorEmail) && (
+                                      <span className="text-zinc-500 dark:text-zinc-400 ml-2">
+                                        by {ev.actorName || ev.actorEmail}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                                    {formatDateTime(ev.createdAt)}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+
+                          {/* Related Health Checks & Correlated Deployments */}
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 space-y-2">
+                              <div className="font-semibold text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Related Health Checks ({detail.relatedChecks.length})</span>
+                              </div>
+                              {detail.relatedChecks.length === 0 ? (
+                                <div className="text-zinc-500 dark:text-zinc-400">No health checks recorded for this project.</div>
+                              ) : (
+                                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                                  {detail.relatedChecks.slice(0, 6).map((hc) => (
+                                    <div
+                                      key={hc.id}
+                                      className="flex items-start justify-between gap-2 text-[11px] py-1 border-b border-zinc-100 dark:border-zinc-800/60 last:border-b-0"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="font-mono text-zinc-800 dark:text-zinc-200 truncate">
+                                          {hc.check_status} · HTTP {hc.http_status ?? '—'}
+                                          {hc.response_time_ms != null ? ` (${hc.response_time_ms}ms)` : ''}
+                                          {hc.ssl_status ? ` · TLS ${hc.ssl_status}` : ''}
+                                        </div>
+                                        {(hc.error_message || hc.degraded_reason) && (
+                                          <div className="text-rose-600 dark:text-rose-400 truncate">
+                                            {hc.error_message || hc.degraded_reason}
+                                          </div>
+                                        )}
+                                      </div>
+                                      <span className="font-mono text-zinc-500 shrink-0">
+                                        {formatRelativeTime(hc.checked_at)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 space-y-2">
+                              <div className="font-semibold text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                                <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Correlated Deployments ({detail.relatedDeployments.length})</span>
+                              </div>
+                              {detail.relatedDeployments.length === 0 ? (
+                                <div className="text-zinc-500 dark:text-zinc-400">No deployments recorded for this project.</div>
+                              ) : (
+                                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                                  {detail.relatedDeployments.slice(0, 6).map((dep) => (
+                                    <div
+                                      key={dep.id}
+                                      className="flex items-start justify-between gap-2 text-[11px] py-1 border-b border-zinc-100 dark:border-zinc-800/60 last:border-b-0"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
+                                          <span className="font-mono">{dep.status}</span> · {dep.account_name} ({dep.environment_name})
+                                          {dep.cf_version_id ? ` · v:${dep.cf_version_id.slice(0, 8)}` : ''}
+                                          {inc.relatedDeploymentId === dep.id ? ' · Correlated' : ''}
+                                        </div>
+                                        {dep.error_message && (
+                                          <div className="text-rose-600 dark:text-rose-400 truncate">{dep.error_message}</div>
+                                        )}
+                                      </div>
+                                      <span className="font-mono text-zinc-500 shrink-0">
+                                        {formatRelativeTime(dep.completed_at || dep.created_at)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </>
                       )}
 
                       {canWrite && (

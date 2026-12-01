@@ -597,6 +597,7 @@ export interface WorkerAnalyticsResponse {
 
 export interface TailFilterOptions {
   status?: 'all' | 'ok' | 'error';
+  level?: 'all' | 'error' | 'warn' | 'info';
   search?: string;
 }
 

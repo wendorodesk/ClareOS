@@ -27,6 +27,7 @@ import { apiFetch, formatRelativeTime } from '../../lib/api';
 import type { ExperienceMode } from '../../lib/preferences';
 import type {
   CloudflareAccount,
+  MonitoringState,
   PermissionKey,
   ReadinessStatus,
   Role,
@@ -57,6 +58,7 @@ interface SitesAppsViewProps {
   userRole: Role;
   userPermissions?: PermissionKey[];
   experienceMode: ExperienceMode;
+  preselectedProjectId?: string | null;
   onChangeExperienceMode: (mode: ExperienceMode) => void;
   onRefreshWorkspace: () => Promise<void>;
   onNavigateTab: (tab: NavTab) => void;
@@ -107,27 +109,51 @@ function readinessDisplay(status: ReadinessStatus): {
   }
 }
 
-function healthDisplay(status: WebsiteHealthStatus): {
+function healthDisplay(
+  status: WebsiteHealthStatus,
+  monitoringState?: MonitoringState
+): {
   label: string;
   textClass: string;
   Icon: typeof CheckCircle2;
 } {
+  if (monitoringState === 'degraded') {
+    return {
+      label: 'Degraded',
+      textClass: 'text-amber-700 dark:text-amber-300',
+      Icon: AlertTriangle,
+    };
+  }
+  if (monitoringState === 'not_configured') {
+    return {
+      label: 'Not configured',
+      textClass: 'text-zinc-500 dark:text-zinc-400',
+      Icon: HelpCircle,
+    };
+  }
+  if (monitoringState === 'not_yet_checked') {
+    return {
+      label: 'Not yet checked',
+      textClass: 'text-zinc-600 dark:text-zinc-400',
+      Icon: Clock,
+    };
+  }
   switch (status) {
     case 'succeeded':
       return {
-        label: 'Check succeeded',
+        label: 'Healthy',
         textClass: 'text-emerald-700 dark:text-emerald-300',
         Icon: CheckCircle2,
       };
     case 'failed':
       return {
-        label: 'Check failed',
+        label: 'Failed',
         textClass: 'text-rose-700 dark:text-rose-300',
         Icon: AlertCircle,
       };
     case 'unavailable':
       return {
-        label: 'Could not run',
+        label: 'Probe unavailable',
         textClass: 'text-amber-700 dark:text-amber-300',
         Icon: AlertTriangle,
       };
@@ -161,6 +187,7 @@ export function SitesAppsView({
   userRole,
   userPermissions,
   experienceMode,
+  preselectedProjectId = null,
   onChangeExperienceMode,
   onRefreshWorkspace,
   onNavigateTab,
@@ -174,9 +201,15 @@ export function SitesAppsView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(preselectedProjectId);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  useEffect(() => {
+    if (preselectedProjectId) {
+      setSelectedProjectId(preselectedProjectId);
+    }
+  }, [preselectedProjectId]);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardInitialProjectId, setWizardInitialProjectId] = useState<string | null>(null);
@@ -611,8 +644,9 @@ export function SitesAppsView({
               {filteredApps.map((app) => {
                 const readinessMeta = readinessDisplay(app.readinessSummary.overallStatus);
                 const ReadinessIcon = readinessMeta.Icon;
-                const healthMeta = healthDisplay(app.health.status);
+                const healthMeta = healthDisplay(app.health.status, app.health.monitoringState);
                 const HealthIcon = healthMeta.Icon;
+                const liveTailReady = app.cloudflare.accounts.some((a) => a.accountStatus === 'connected');
 
                 return (
                   <Card key={app.id}>
@@ -744,17 +778,22 @@ export function SitesAppsView({
                           <HealthIcon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${healthMeta.textClass}`} aria-hidden="true" />
                           <div className="min-w-0">
                             <div className="text-zinc-500 dark:text-zinc-400">
-                              Website Health{app.health.monitoringEnabled ? ' · Scheduled' : ''}
+                              Website Health
+                              {app.health.monitoringEnabled && app.health.monitoringIntervalSeconds
+                                ? ` · Every ${app.health.monitoringIntervalSeconds}s`
+                                : ''}
                             </div>
                             <div className={`font-medium truncate tabular-nums ${healthMeta.textClass}`}>
-                              {app.health.monitoringState === 'degraded'
-                                ? 'Degraded'
-                                : healthMeta.label}
-                              {app.health.status === 'succeeded' && app.health.httpStatus
+                              {healthMeta.label}
+                              {app.health.httpStatus != null
                                 ? ` · HTTP ${app.health.httpStatus}${app.health.responseTimeMs !== null ? ` (${app.health.responseTimeMs}ms)` : ''}`
-                                : app.health.lastCheckedAt
-                                  ? ` · ${formatRelativeTime(app.health.lastCheckedAt)}`
-                                  : ''}
+                                : ''}
+                              {app.health.lastCheckedAt
+                                ? ` · ${formatRelativeTime(app.health.lastCheckedAt)}`
+                                : ''}
+                              {(app.health.consecutiveFailures ?? 0) > 0
+                                ? ` · ${app.health.consecutiveFailures} fail(s)`
+                                : ''}
                               {app.activeIncident ? ` · Incident (${app.activeIncident.status})` : ''}
                             </div>
                           </div>
@@ -796,12 +835,12 @@ export function SitesAppsView({
                           size="xs"
                           onClick={() =>
                             onOpenMonitoring
-                              ? onOpenMonitoring('analytics', app.cloudflare.primaryScriptName)
+                              ? onOpenMonitoring(liveTailReady ? 'analytics' : 'logs', app.cloudflare.primaryScriptName)
                               : onNavigateTab('monitoring')
                           }
                         >
                           <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-                          Logs &amp; Live Tail
+                          {liveTailReady ? 'Logs & Live Tail' : 'Unified Logs (No CF Live Tail)'}
                         </Button>
                         {canCheckHealth && (
                           <Button

@@ -24,6 +24,9 @@ interface ErrorDoctorDrawerProps {
   projectId?: string | null;
   canUseAi?: boolean;
   onNavigateTab?: (tab: NavTab) => void;
+  onOpenApplication?: (projectId: string) => void;
+  onOpenDeployments?: (projectId: string) => void;
+  onOpenLogs?: (projectId: string) => void;
 }
 
 function checkStatusIcon(status: 'ok' | 'warning' | 'error' | 'unavailable') {
@@ -46,6 +49,9 @@ export function ErrorDoctorDrawer({
   projectId,
   canUseAi = true,
   onNavigateTab,
+  onOpenApplication,
+  onOpenDeployments,
+  onOpenLogs,
 }: ErrorDoctorDrawerProps) {
   const [diagnosis, setDiagnosis] = useState<ErrorDoctorDiagnosis | null>(null);
   const [loading, setLoading] = useState(false);
@@ -362,13 +368,22 @@ export function ErrorDoctorDrawer({
                           <div className="font-semibold text-zinc-950 dark:text-zinc-50">{act.title}</div>
                           <div className="text-zinc-600 dark:text-zinc-400 mt-0.5">{act.instruction}</div>
                         </div>
-                        {onNavigateTab && (
+                        {(onNavigateTab || onOpenApplication || onOpenDeployments || onOpenLogs) && (
                           <Button
                             variant="outline"
                             size="xs"
                             className="shrink-0"
                             onClick={() => {
-                              onNavigateTab(act.targetTab);
+                              const pid = diagnosis.projectId || projectId;
+                              if (act.targetTab === 'sites_apps' && pid && onOpenApplication) {
+                                onOpenApplication(pid);
+                              } else if (act.targetTab === 'deployments' && pid && onOpenDeployments) {
+                                onOpenDeployments(pid);
+                              } else if (act.targetTab === 'monitoring' && pid && onOpenLogs) {
+                                onOpenLogs(pid);
+                              } else if (onNavigateTab) {
+                                onNavigateTab(act.targetTab);
+                              }
                               onClose();
                             }}
                           >

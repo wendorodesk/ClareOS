@@ -26,6 +26,7 @@ import { apiFetch, formatDateTime, formatRelativeTime } from '../../lib/api';
 import type { ExperienceMode } from '../../lib/preferences';
 import type { NavTab } from '../layout/navigation';
 import type {
+  MonitoringState,
   PermissionKey,
   ReadinessStatus,
   Role,
@@ -75,17 +76,29 @@ function readinessText(status: ReadinessStatus): { label: string; className: str
   }
 }
 
-function healthBannerMeta(status: WebsiteHealthStatus): {
+function healthBannerMeta(
+  status: WebsiteHealthStatus,
+  monitoringState?: MonitoringState
+): {
   variant: 'success' | 'error' | 'warning' | 'info';
   title: string;
 } {
+  if (monitoringState === 'degraded') {
+    return { variant: 'warning', title: 'Degraded — high latency or TLS certificate attention required' };
+  }
+  if (monitoringState === 'not_configured') {
+    return { variant: 'info', title: 'Monitoring not configured — no target URL available yet' };
+  }
+  if (monitoringState === 'not_yet_checked') {
+    return { variant: 'info', title: 'Configured — not yet checked' };
+  }
   switch (status) {
     case 'succeeded':
-      return { variant: 'success', title: 'Check succeeded — endpoint reachable' };
+      return { variant: 'success', title: 'Healthy — endpoint reachable and validated' };
     case 'failed':
-      return { variant: 'error', title: 'Check failed — error returned' };
+      return { variant: 'error', title: 'Failed — endpoint probe returned an error' };
     case 'unavailable':
-      return { variant: 'warning', title: 'Check could not run or reach host' };
+      return { variant: 'warning', title: 'Probe unavailable — monitoring check could not reach destination' };
     default:
       return { variant: 'info', title: 'Check has not run yet' };
   }
@@ -139,8 +152,8 @@ export function ApplicationDetailPanel({
     try {
       const res = await apiFetch<SiteAppOverviewResponse>(`/api/sites-apps/${encodeURIComponent(projectId)}`);
       setData(res);
-      if (res.healthSummary.candidateUrls.length > 0 && !selectedUrl) {
-        setSelectedUrl(res.healthSummary.candidateUrls[0].url);
+      if (res.healthSummary.candidateUrls.length > 0) {
+        setSelectedUrl((prev) => prev || res.healthSummary.candidateUrls[0].url);
       }
       if (res.healthSummary.monitoringConfig) {
         setMonitorEnabled(res.healthSummary.monitoringConfig.enabled);
@@ -153,7 +166,7 @@ export function ApplicationDetailPanel({
     } finally {
       setLoading(false);
     }
-  }, [projectId, selectedUrl]);
+  }, [projectId]);
 
   useEffect(() => {
     loadDetail().catch(() => undefined);
@@ -280,7 +293,8 @@ export function ApplicationDetailPanel({
 
   const { app, readiness, healthSummary, onboarding, activity, auditIncluded } = data;
   const overallMeta = readinessText(readiness.overallStatus);
-  const hBanner = healthBannerMeta(healthSummary.status);
+  const hBanner = healthBannerMeta(healthSummary.status, healthSummary.monitoringState);
+  const liveTailReady = app.cloudflare.accounts.some((a) => a.accountStatus === 'connected');
   const filteredActivity =
     activityFilter === 'all' ? activity : activity.filter((e) => e.category === activityFilter);
 
@@ -348,10 +362,16 @@ export function ApplicationDetailPanel({
             <Button
               variant="outline"
               size="sm"
+              disabled={!liveTailReady}
+              title={
+                liveTailReady
+                  ? `Open real-time Live Tail stream for ${app.cloudflare.primaryScriptName}`
+                  : 'Connect a Cloudflare account to stream Live Tail logs'
+              }
               onClick={() => onOpenMonitoring('analytics', app.cloudflare.primaryScriptName)}
             >
               <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Live Tail</span>
+              <span>{liveTailReady ? 'Live Tail' : 'Live Tail Unavailable'}</span>
             </Button>
           )}
           {canDeploy && (
@@ -444,18 +464,18 @@ export function ApplicationDetailPanel({
               label="Website Health"
               value={app.health.statusLabel}
               variant={
-                app.health.status === 'succeeded'
-                  ? 'emerald'
-                  : app.health.status === 'failed'
-                    ? 'rose'
-                    : app.health.status === 'unavailable'
-                      ? 'amber'
+                app.health.monitoringState === 'degraded' || app.health.status === 'unavailable'
+                  ? 'amber'
+                  : app.health.status === 'succeeded'
+                    ? 'emerald'
+                    : app.health.status === 'failed'
+                      ? 'rose'
                       : 'neutral'
               }
               icon={Activity}
               hint={
                 app.health.responseTimeMs != null
-                  ? `Latency ${app.health.responseTimeMs}ms`
+                  ? `Latency ${app.health.responseTimeMs}ms${app.health.monitoringEnabled ? ' · Scheduled' : ''}`
                   : app.health.lastCheckedAt
                     ? formatRelativeTime(app.health.lastCheckedAt)
                     : 'No check run yet'
@@ -929,6 +949,27 @@ export function ApplicationDetailPanel({
                     />
                   </div>
                 </div>
+
+                {healthSummary.monitoringConfig && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
+                    <span>
+                      Expected HTTP {healthSummary.monitoringConfig.expectedStatusMin}–
+                      {healthSummary.monitoringConfig.expectedStatusMax}
+                    </span>
+                    {healthSummary.monitoringConfig.expectedBodySubstring && (
+                      <span className="font-mono">
+                        · Body includes &quot;{healthSummary.monitoringConfig.expectedBodySubstring}&quot;
+                      </span>
+                    )}
+                    <span>· Consecutive failures: {healthSummary.monitoringConfig.consecutiveFailures}</span>
+                    {healthSummary.monitoringConfig.lastFailureAt && (
+                      <span>· Last failure {formatRelativeTime(healthSummary.monitoringConfig.lastFailureAt)}</span>
+                    )}
+                    {healthSummary.monitoringConfig.lastRecoveredAt && (
+                      <span>· Last recovered {formatRelativeTime(healthSummary.monitoringConfig.lastRecoveredAt)}</span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </Card>

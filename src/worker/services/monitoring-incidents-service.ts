@@ -717,8 +717,8 @@ export async function executeWebsiteHealthProbe(
     const isPolicyError =
       typeof err === 'object' &&
       err !== null &&
-      'code' in err &&
-      (err as { code?: unknown }).code === 'INVALID_UPSTREAM_URL';
+      (('category' in err && (err as { category?: unknown }).category === 'INVALID_UPSTREAM_URL') ||
+        ('code' in err && (err as { code?: unknown }).code === 'INVALID_UPSTREAM_URL'));
 
     if (isPolicyError) {
       checkStatus = 'failed';
@@ -2006,7 +2006,7 @@ export async function transitionIncidentStatus(
 
   if (params.status === 'acknowledged' || params.status === 'resolved') {
     const evt = params.status === 'acknowledged' ? 'incident.acknowledged' : 'incident.resolved';
-    await dispatchAlertEventsWithDedupe(env, {
+    const dispatch = await dispatchAlertEventsWithDedupe(env, {
       organizationId: params.organizationId,
       eventTypes: [evt],
       severity: 'info',
@@ -2014,6 +2014,32 @@ export async function transitionIncidentStatus(
       summary: params.note?.trim() || `Incident moved to ${params.status}.`,
       details: { incidentId: existing.id, projectId: existing.projectId || '—', status: params.status },
     });
+    if (dispatch.results.length > 0) {
+      if (dispatch.delivered > 0) {
+        await addIncidentEvent(env, {
+          organizationId: params.organizationId,
+          incidentId: params.incidentId,
+          eventType: 'notification_sent',
+          message: `Transition webhook notification delivered (${dispatch.delivered}/${dispatch.results.length}).`,
+          metadata: { transition: params.status, results: dispatch.results },
+          actorUserId: params.actorUserId,
+        });
+      }
+      if (dispatch.failed > 0) {
+        const failedMsgs = dispatch.results
+          .filter((r) => r.status === 'failed')
+          .map((r) => `${r.webhookName}: ${r.errorMessage || 'failed'}`)
+          .join('; ');
+        await addIncidentEvent(env, {
+          organizationId: params.organizationId,
+          incidentId: params.incidentId,
+          eventType: 'notification_failed',
+          message: `Transition webhook notification failed: ${failedMsgs}`,
+          metadata: { transition: params.status, results: dispatch.results },
+          actorUserId: params.actorUserId,
+        });
+      }
+    }
   }
 
   await recordAuditLog(env, {
@@ -2122,6 +2148,7 @@ export async function queryUnifiedMonitoringLogs(
     want('deployment')
       ? env.DB.prepare(
           `SELECT d.id, d.project_id, d.target_script_name, d.environment_name, d.mode, d.status,
+                  d.cf_version_id, d.cf_deployment_id, d.revision_id,
                   d.error_code, d.error_message, d.duration_ms, d.created_at, d.completed_at, a.account_name
            FROM deployments d
            JOIN cloudflare_accounts a ON a.id = d.cloudflare_account_id
@@ -2157,7 +2184,7 @@ export async function queryUnifiedMonitoringLogs(
     want('health_check')
       ? env.DB.prepare(
           `SELECT id, project_id, target_url, source_type, check_status, http_status, response_time_ms,
-                  error_message, is_scheduled, degraded_reason, checked_at
+                  ssl_status, dns_status, route_status, error_message, is_scheduled, degraded_reason, checked_at
            FROM application_health_checks
            WHERE organization_id = ? AND checked_at >= ? ${projectFilter ? 'AND project_id = ?' : ''}
            ORDER BY checked_at DESC, rowid DESC LIMIT 100`
@@ -2215,7 +2242,15 @@ export async function queryUnifiedMonitoringLogs(
           : `${String(d.account_name)} (${String(d.environment_name)})${d.duration_ms != null ? ` in ${String(d.duration_ms)}ms` : ''}`
       ),
       actor: null,
-      metadata: { deploymentId: d.id, mode: d.mode, errorCode: d.error_code },
+      metadata: {
+        deploymentId: d.id,
+        accountName: d.account_name,
+        environmentName: d.environment_name,
+        cfVersionId: d.cf_version_id || null,
+        cfDeploymentId: d.cf_deployment_id || null,
+        mode: d.mode,
+        errorCode: d.error_code,
+      },
     });
   }
 
@@ -2236,7 +2271,7 @@ export async function queryUnifiedMonitoringLogs(
         b.error_message ? String(b.error_message) : `${b.build_command ? String(b.build_command) : 'Build job'} · ${String(b.environment_name)}`
       ),
       actor: null,
-      metadata: { buildId: b.id, environmentName: b.environment_name },
+      metadata: { buildId: b.id, environmentName: b.environment_name, runnerType: b.runner_type },
     });
   }
 
@@ -2262,7 +2297,7 @@ export async function queryUnifiedMonitoringLogs(
         p.error_message ? `${String(p.error_category || 'proxy_error')}: ${String(p.error_message)}` : `Latency ${String(p.latency_ms)}ms`
       ),
       actor: null,
-      metadata: { status: statusCode, latencyMs: p.latency_ms },
+      metadata: { status: statusCode, latencyMs: p.latency_ms, upstreamHostname: p.upstream_hostname },
     });
   }
 
@@ -2288,7 +2323,15 @@ export async function queryUnifiedMonitoringLogs(
             : `${String(h.target_url)} · HTTP ${String(h.http_status ?? '—')} (${String(h.response_time_ms ?? 0)}ms)`
       ),
       actor: null,
-      metadata: { httpStatus: h.http_status, responseTimeMs: h.response_time_ms, targetUrl: h.target_url },
+      metadata: {
+        healthCheckId: h.id,
+        httpStatus: h.http_status,
+        responseTimeMs: h.response_time_ms,
+        sslStatus: h.ssl_status,
+        dnsStatus: h.dns_status,
+        routeStatus: h.route_status,
+        targetUrl: h.target_url,
+      },
     });
   }
 
@@ -2396,6 +2439,7 @@ export async function diagnoseApplication(
     proxyRes,
     accountsRes,
     accessCfg,
+    accessAppStatesRes,
     turnstileCfg,
     auditRes,
   ] = await Promise.all([
@@ -2435,13 +2479,13 @@ export async function diagnoseApplication(
       .bind(auth.organizationId, projectId)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      `SELECT hostname, route_pattern, status, verification_error FROM domain_mappings
+      `SELECT hostname, route_pattern, status, last_diagnostics_json FROM domain_mappings
        WHERE organization_id = ? AND (project_id = ? OR LOWER(target_script_name) = LOWER(?))`
     )
       .bind(auth.organizationId, projectId, projectSlug)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      `SELECT l.http_method, l.public_hostname, l.request_path, l.response_status, l.latency_ms, l.error_category, l.error_message, l.created_at
+      `SELECT l.id, l.http_method, l.public_hostname, l.request_path, l.response_status, l.latency_ms, l.error_category, l.error_message, l.created_at
        FROM worker_proxy_logs l
        JOIN worker_proxy_mappings m ON m.id = l.mapping_id
        WHERE l.organization_id = ? AND (m.worker_project_id = ? OR LOWER(m.secondary_worker_script_name) = LOWER(?))
@@ -2460,6 +2504,17 @@ export async function diagnoseApplication(
           .first<{ enabled: number; team_domain: string | null; audience_tag: string | null }>()
           .catch(() => null)
       : Promise.resolve(null),
+    securityIncluded
+      ? env.DB.prepare(
+          `SELECT id, app_name, app_domain, verification_status, policy_count, issues_json, last_verified_at
+           FROM cloudflare_access_app_states
+           WHERE organization_id = ?
+           ORDER BY updated_at DESC LIMIT 20`
+        )
+          .bind(auth.organizationId)
+          .all<Record<string, unknown>>()
+          .catch(() => ({ results: [] as Record<string, unknown>[] }))
+      : Promise.resolve({ results: [] as Record<string, unknown>[] }),
     securityIncluded
       ? env.DB.prepare(`SELECT enabled, site_key, encrypted_secret_key FROM cloudflare_turnstile_configs WHERE organization_id = ? LIMIT 1`)
           .bind(auth.organizationId)
@@ -2637,7 +2692,13 @@ export async function diagnoseApplication(
       confidence: 'high',
       title: 'Hypothesis: Custom domain DNS or Cloudflare Worker route mismatch',
       reasoning: 'One or more domain mappings for this application are not yet active.',
-      supportingEvidence: badDomains.map((d) => `${String(d.hostname)}: ${String(d.verification_error || d.status)}`),
+      supportingEvidence: badDomains.map((d) => {
+        const diag = safeJsonParse<{ summary?: string; error?: string }>(
+          d.last_diagnostics_json as string | null,
+          {}
+        );
+        return `${String(d.hostname)}: ${String(diag.error || diag.summary || d.status)}`;
+      }),
     });
     recommendedActions.push({
       title: 'Run Domain Diagnostics',
@@ -2733,16 +2794,56 @@ export async function diagnoseApplication(
   if (securityIncluded) {
     const accessActive = Boolean(accessCfg?.enabled === 1 && accessCfg.team_domain);
     const turnstileActive = Boolean(turnstileCfg?.enabled === 1 && turnstileCfg.site_key);
+    const accessStates = accessAppStatesRes.results || [];
+    const accessProblemStates = accessStates.filter(
+      (s) => s.verification_status === 'configuration_error' || s.verification_status === 'partially_configured'
+    );
+
+    for (const s of accessProblemStates.slice(0, 3)) {
+      const issues = safeJsonParse<string[]>(s.issues_json as string | null, []);
+      evidence.push({
+        id: `sec-access:${String(s.id)}`,
+        timestamp: String(s.last_verified_at || new Date().toISOString()),
+        source: 'Security Center',
+        severity: s.verification_status === 'configuration_error' ? 'error' : 'warning',
+        fact: `Cloudflare Access app "${String(s.app_name || s.app_domain)}" reports ${String(s.verification_status)}`,
+        detail: issues.length > 0 ? issues.join(' · ') : undefined,
+      });
+    }
+    evidence.sort((a, b) => (a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0));
+
     systemChecks.push({
       key: 'security',
       label: 'Edge Security Posture',
-      status: accessActive || turnstileActive ? 'ok' : 'warning',
-      detail: accessActive
-        ? `Cloudflare Access enabled (${accessCfg?.team_domain})`
-        : turnstileActive
-          ? 'Turnstile bot protection enabled'
-          : 'No Zero Trust Access / Turnstile enforcement enabled for org',
+      status: accessProblemStates.length > 0 ? 'warning' : accessActive || turnstileActive ? 'ok' : 'warning',
+      detail: accessProblemStates.length > 0
+        ? `${accessProblemStates.length} Cloudflare Access app(s) report configuration issues.`
+        : accessActive
+          ? `Cloudflare Access enabled (${accessCfg?.team_domain}) · ${accessStates.length} verified Access app(s)`
+          : turnstileActive
+            ? 'Turnstile bot protection enabled'
+            : 'No Zero Trust Access / Turnstile enforcement enabled for org',
     });
+
+    if (accessProblemStates.length > 0) {
+      hypotheses.push({
+        confidence: 'medium',
+        title: 'Hypothesis: Cloudflare Access policy misconfiguration impacting endpoint access',
+        reasoning: 'One or more verified Cloudflare Access application states report partial or errored configuration.',
+        supportingEvidence: accessProblemStates.map((s) => `${String(s.app_domain || s.app_name)}: ${String(s.verification_status)}`),
+      });
+      recommendedActions.push({
+        title: 'Inspect Edge Security & Access Policies',
+        instruction: 'Open Security Center to review Zero Trust Access policies, Turnstile settings, and zone security events.',
+        targetTab: 'security_center',
+      });
+    } else if (latestCheck && (Number(latestCheck.http_status) === 401 || Number(latestCheck.http_status) === 403) && (accessActive || turnstileActive)) {
+      recommendedActions.push({
+        title: 'Review Edge Security & WAF Events',
+        instruction: 'Open Security Center to confirm whether Cloudflare Access, WAF rules, or Turnstile challenged the health probe.',
+        targetTab: 'security_center',
+      });
+    }
   } else {
     systemChecks.push({
       key: 'security',

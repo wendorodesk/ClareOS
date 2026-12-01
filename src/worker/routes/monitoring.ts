@@ -434,6 +434,14 @@ monitoringRoutes.put('/api/monitoring/monitors/:projectId', authMiddleware(), re
 
 monitoringRoutes.post('/api/monitoring/monitors/run-scheduled', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
   const auth = c.get('auth');
+  const rl = await checkRateLimit(c.env, `monitor-sweep:${auth.organizationId}`, 12, 60);
+  if (rl.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!rl.allowed) {
+    return c.json({ error: 'Scheduled monitor sweep rate limit exceeded. Wait before running another sweep.' }, 429);
+  }
+
   const body = await c.req.json().catch(() => ({}));
   const forceDue = Boolean(body?.forceDue);
   const summary = await runScheduledApplicationHealthChecks(c.env, {

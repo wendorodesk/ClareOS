@@ -138,6 +138,7 @@ function AppShell() {
     }
   });
   const [preselectedDeployProjectId, setPreselectedDeployProjectId] = useState<string | null>(null);
+  const [preselectedSiteAppProjectId, setPreselectedSiteAppProjectId] = useState<string | null>(null);
   const [preselectedProjectId, setPreselectedProjectId] = useState<string | null>(null);
   const [preselectedProjectSubTab, setPreselectedProjectSubTab] = useState<
     'code' | 'wrangler' | 'bindings' | 'builds' | 'settings' | null
@@ -145,7 +146,8 @@ function AppShell() {
   const [monitoringFocus, setMonitoringFocus] = useState<{
     tab: MonitoringTab;
     scriptName?: string | null;
-  }>({ tab: 'monitors', scriptName: null });
+    projectId?: string | null;
+  }>({ tab: 'monitors', scriptName: null, projectId: null });
   const [syncingAll, setSyncingAll] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
   const [allDocs, setAllDocs] = useState<DocEntry[]>([]);
@@ -1237,11 +1239,12 @@ function AppShell() {
               userRole={user.role}
               userPermissions={user.permissions}
               experienceMode={experienceMode}
+              preselectedProjectId={preselectedSiteAppProjectId}
               onChangeExperienceMode={updateExperienceMode}
               onRefreshWorkspace={refreshWorkspace}
               onNavigateTab={navigateToTab}
               onOpenMonitoring={(tab, scriptName) => {
-                setMonitoringFocus({ tab, scriptName: scriptName ?? null });
+                setMonitoringFocus({ tab, scriptName: scriptName ?? null, projectId: null });
                 navigateToTab('monitoring');
               }}
               onOpenProjectSection={(projId, section) => {
@@ -1327,7 +1330,16 @@ function AppShell() {
               userPermissions={user.permissions}
               initialTab={monitoringFocus.tab}
               initialScriptName={monitoringFocus.scriptName}
+              initialProjectId={monitoringFocus.projectId}
               onNavigateTab={navigateToTab}
+              onOpenApplication={(projId) => {
+                setPreselectedSiteAppProjectId(projId);
+                navigateToTab('sites_apps');
+              }}
+              onOpenDeploymentsForProject={(projId) => {
+                setPreselectedDeployProjectId(projId);
+                navigateToTab('deployments');
+              }}
               onOpenDoc={openDoc}
             />
           )}

@@ -1,3 +1,4 @@
+import { CloudflareApiException } from '../../integrations/cloudflare';
 import { CloudflareApiClient } from '../cloudflare-api';
 import { generateUuid, redactSecrets } from '../crypto';
 import { recordAuditLog } from '../security';
@@ -11,6 +12,7 @@ export const MAX_TAIL_DURATION_SECONDS = 1800;
 
 export interface TailFilterOptions {
   status?: 'all' | 'ok' | 'error';
+  level?: 'all' | 'error' | 'warn' | 'info';
   search?: string;
 }
 
@@ -175,6 +177,11 @@ export async function createLiveTailSession(
   if (!account) {
     throw new Error('Cloudflare account not found');
   }
+  if (account.status !== 'connected') {
+    throw new Error(
+      `Cloudflare account "${account.account_name}" is currently ${account.status} and cannot open a Live Tail session. Reconnect the account first.`
+    );
+  }
 
   let validatedProjectId: string | null = null;
   if (params.projectId) {
@@ -196,7 +203,27 @@ export async function createLiveTailSession(
 
   const token = await resolveAccountToken(env, account);
   const cf = new CloudflareApiClient({ fetchFn: env.fetchImpl });
-  const tail = await cf.createWorkerTail(token, account.cf_account_id, params.scriptName);
+  let tail: { id: string; url: string; expires_at: string };
+  try {
+    tail = await cf.createWorkerTail(token, account.cf_account_id, params.scriptName);
+  } catch (err) {
+    if (err instanceof CloudflareApiException) {
+      if (err.status === 401 || err.status === 403) {
+        throw new Error(
+          `Permission error (HTTP ${err.status}): Cloudflare account "${account.account_name}" lacks Workers Tail permissions for "${params.scriptName}".`
+        );
+      }
+      if (err.status === 404) {
+        throw new Error(
+          `Worker script "${params.scriptName}" was not found on Cloudflare account "${account.account_name}" (HTTP 404). Deploy the Worker before starting Live Tail.`
+        );
+      }
+      throw new Error(
+        `Cloudflare Live Tail is unavailable or unsupported for "${params.scriptName}" (HTTP ${err.status}): ${redactSecrets(err.message)}`
+      );
+    }
+    throw err;
+  }
 
   const nowDate = new Date();
   const nowIso = nowDate.toISOString();
@@ -208,6 +235,7 @@ export async function createLiveTailSession(
   const id = generateUuid();
   const filters: TailFilterOptions = {
     status: params.filters?.status || 'all',
+    level: params.filters?.level || 'all',
     search: params.filters?.search?.trim() || undefined,
   };
 
@@ -460,9 +488,17 @@ function matchesTailFilter(event: NormalizedTailWireEvent, filters: TailFilterOp
     }
   }
 
+  if (filters.level && filters.level !== 'all') {
+    if (filters.level === 'error' && event.level !== 'error' && event.level !== 'exception') return false;
+    if (filters.level === 'warn' && event.level !== 'warn') return false;
+    if (filters.level === 'info' && event.level !== 'info' && event.level !== 'log') return false;
+  }
+
   if (filters.search) {
     const q = filters.search.toLowerCase();
-    const hay = `${event.scriptName} ${event.outcome} ${event.message} ${event.requestUrl || ''}`.toLowerCase();
+    const logText = event.logs.map((l) => `${l.level} ${l.message}`).join(' ');
+    const excText = event.exceptions.map((e) => `${e.name} ${e.message}`).join(' ');
+    const hay = `${event.scriptName} ${event.outcome} ${event.level} ${event.message} ${event.requestMethod || ''} ${event.requestUrl || ''} ${event.responseStatus ?? ''} ${logText} ${excText}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
 
@@ -614,6 +650,11 @@ export async function createTailSseStreamResponse(
           // already closed
         }
       };
+
+      if (signal?.aborted) {
+        cleanup();
+        return;
+      }
 
       signal?.addEventListener('abort', () => {
         cleanup();

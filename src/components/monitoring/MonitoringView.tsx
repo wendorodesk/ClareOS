@@ -62,7 +62,10 @@ interface MonitoringViewProps {
   userPermissions?: PermissionKey[];
   initialTab?: MonitoringTab;
   initialScriptName?: string | null;
+  initialProjectId?: string | null;
   onNavigateTab?: (tab: NavTab) => void;
+  onOpenApplication?: (projectId: string) => void;
+  onOpenDeploymentsForProject?: (projectId: string) => void;
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
 }
 
@@ -78,13 +81,18 @@ export function MonitoringView({
   userPermissions,
   initialTab = 'monitors',
   initialScriptName = null,
+  initialProjectId = null,
   onNavigateTab,
+  onOpenApplication,
+  onOpenDeploymentsForProject,
   onOpenDoc,
 }: MonitoringViewProps) {
   const toast = useToast();
   const baseId = useId();
   const connectedAccounts = accounts.filter((a) => a.status === 'connected');
   const [logTab, setLogTab] = useState<MonitoringTab>(initialTab);
+  const [liveTailScriptName, setLiveTailScriptName] = useState<string | null>(initialScriptName);
+  const [logsProjectFilter, setLogsProjectFilter] = useState<string | null>(initialProjectId);
   const [doctorTarget, setDoctorTarget] = useState<{
     incidentId?: string | null;
     projectId?: string | null;
@@ -100,7 +108,7 @@ export function MonitoringView({
 
   // Edge Analytics & Live Tail state
   const [analyticsAccountId, setAnalyticsAccountId] = useState(connectedAccounts[0]?.id || '');
-  const [analyticsScriptName, setAnalyticsScriptName] = useState('');
+  const [analyticsScriptName, setAnalyticsScriptName] = useState(initialScriptName || '');
   const [analyticsHours, setAnalyticsHours] = useState(24);
   const [analytics, setAnalytics] = useState<WorkerAnalyticsResponse | null>(null);
   const [tailSessions, setTailSessions] = useState<WorkerTailSession[]>([]);
@@ -139,6 +147,19 @@ export function MonitoringView({
   useEffect(() => {
     setLogTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (initialScriptName !== undefined && initialScriptName !== null) {
+      setLiveTailScriptName(initialScriptName);
+      setAnalyticsScriptName(initialScriptName);
+    }
+  }, [initialScriptName]);
+
+  useEffect(() => {
+    if (initialProjectId !== undefined && initialProjectId !== null) {
+      setLogsProjectFilter(initialProjectId);
+    }
+  }, [initialProjectId]);
 
   useEffect(() => {
     if (!analyticsAccountId && connectedAccounts.length > 0) {
@@ -412,10 +433,36 @@ export function MonitoringView({
             <IncidentsTab
               canWrite={canWrite}
               onOpenDiagnoseIncident={(incId) => setDoctorTarget({ incidentId: incId })}
+              onOpenApplication={onOpenApplication}
+              onOpenDeployments={onOpenDeploymentsForProject}
+              onOpenDomains={() => onNavigateTab?.('domains')}
+              onOpenLogs={(pid) => {
+                setLogsProjectFilter(pid || '');
+                setLogTab('logs');
+              }}
+              onOpenLiveTail={(script) => {
+                if (script) {
+                  setLiveTailScriptName(script);
+                  setAnalyticsScriptName(script);
+                }
+                setLogTab('analytics');
+              }}
             />
           )}
 
-          {logTab === 'logs' && <UnifiedLogsTab projects={projects} />}
+          {logTab === 'logs' && (
+            <UnifiedLogsTab
+              projects={projects}
+              initialProjectId={logsProjectFilter}
+              onSwitchToLiveTail={(script) => {
+                if (script) {
+                  setLiveTailScriptName(script);
+                  setAnalyticsScriptName(script);
+                }
+                setLogTab('analytics');
+              }}
+            />
+          )}
 
           {logTab === 'deployments' && (
             <div className="space-y-4">
@@ -729,7 +776,7 @@ export function MonitoringView({
                 selectedAccountId={analyticsAccountId}
                 tailSessions={tailSessions}
                 canWrite={canWrite}
-                initialScriptName={initialScriptName}
+                initialScriptName={liveTailScriptName}
                 onRefreshSessions={loadAnalyticsAndTails}
                 onRequestCloseTail={(ts) =>
                   setConfirmAction({ type: 'close-tail', id: ts.id, scriptName: ts.script_name })
@@ -977,6 +1024,12 @@ export function MonitoringView({
         projectId={doctorTarget?.projectId}
         canUseAi={canUseAi}
         onNavigateTab={onNavigateTab}
+        onOpenApplication={onOpenApplication}
+        onOpenDeployments={onOpenDeploymentsForProject}
+        onOpenLogs={(pid) => {
+          setLogsProjectFilter(pid);
+          setLogTab('logs');
+        }}
       />
     </div>
   );
