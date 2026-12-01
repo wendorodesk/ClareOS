@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound, Lock, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api';
 import type {
@@ -48,6 +48,7 @@ export function AiProvidersSection({
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [provider, setProvider] = useState<AiGatewayProviderMeta['id']>('openai');
+  const [authMethod, setAuthMethod] = useState<'api_key' | 'cf_account_token' | 'header_token'>('api_key');
   const [label, setLabel] = useState('default');
   const [secret, setSecret] = useState('');
   const [gatewayId, setGatewayId] = useState('');
@@ -55,6 +56,20 @@ export function AiProvidersSection({
 
   const selectedMeta = providers.find((p) => p.id === provider);
   const configuredProviderIds = new Set(credentials.map((c) => c.provider));
+
+  useEffect(() => {
+    setEditingId(null);
+    setSecret('');
+    setGatewayId('');
+    setBaseUrl('');
+    setConfirmDelete(null);
+  }, [accountId]);
+
+  useEffect(() => {
+    if (selectedMeta && !selectedMeta.authMethods.includes(authMethod)) {
+      setAuthMethod(selectedMeta.authMethods[0]);
+    }
+  }, [selectedMeta, authMethod]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,6 +83,7 @@ export function AiProvidersSection({
         method: editingId ? 'PUT' : 'POST',
         body: JSON.stringify({
           provider,
+          authMethod,
           label: label.trim() || 'default',
           secret: secret.trim(),
           gatewayId: gatewayId.trim() || null,
@@ -214,6 +230,23 @@ export function AiProvidersSection({
               />
             </FormField>
 
+            {selectedMeta && selectedMeta.authMethods.length > 1 && (
+              <FormField label="Authentication Method" className="sm:col-span-4">
+                <Select
+                  value={authMethod}
+                  onChange={(e) =>
+                    setAuthMethod(e.target.value as 'api_key' | 'cf_account_token' | 'header_token')
+                  }
+                >
+                  {selectedMeta.authMethods.map((method) => (
+                    <option key={method} value={method}>
+                      {method}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
+
             {selectedMeta?.requiresBaseUrl && (
               <FormField label="HTTPS Endpoint Base URL (SSRF-validated)" className="sm:col-span-8">
                 <Input
@@ -227,7 +260,7 @@ export function AiProvidersSection({
               </FormField>
             )}
 
-            <div className={`${selectedMeta?.requiresBaseUrl ? 'sm:col-span-4' : 'sm:col-span-12'} flex justify-end`}>
+            <div className={`${selectedMeta?.requiresBaseUrl || (selectedMeta && selectedMeta.authMethods.length > 1) ? 'sm:col-span-4' : 'sm:col-span-12'} flex justify-end`}>
               <Button type="submit" variant="primary" size="sm" loading={busy || loading}>
                 <Plus className="w-3.5 h-3.5" />
                 <span>{editingId ? 'Save Rotated Key' : 'Encrypt & Store Credential'}</span>
@@ -357,6 +390,7 @@ export function AiProvidersSection({
                               onClick={() => {
                                 setEditingId(cred.id);
                                 setProvider(cred.provider);
+                                setAuthMethod(cred.authMethod);
                                 setLabel(cred.label);
                                 setGatewayId(cred.gatewayId || '');
                                 setBaseUrl(cred.baseUrl || '');

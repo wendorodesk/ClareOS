@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Play, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import type {
@@ -24,6 +24,29 @@ interface AiPlaygroundSectionProps {
 
 const MAX_BYTES = 32_768;
 
+const DEFAULT_TEMPLATES: Record<string, { model: string; payload: string }> = {
+  'workers-ai': {
+    model: '@cf/meta/llama-3.1-8b-instruct',
+    payload:
+      '{\n  "messages": [\n    { "role": "user", "content": "Summarize Cloudflare Workers edge benefits in two concise sentences." }\n  ]\n}',
+  },
+  openai: {
+    model: 'gpt-4o-mini',
+    payload:
+      '{\n  "messages": [\n    { "role": "user", "content": "Summarize Cloudflare AI Gateway benefits in two concise sentences." }\n  ]\n}',
+  },
+  anthropic: {
+    model: 'claude-3-5-haiku-latest',
+    payload:
+      '{\n  "max_tokens": 256,\n  "messages": [\n    { "role": "user", "content": "Summarize Cloudflare AI Gateway benefits in two concise sentences." }\n  ]\n}',
+  },
+  'google-ai-studio': {
+    model: 'gemini-2.5-flash',
+    payload:
+      '{\n  "contents": [\n    { "role": "user", "parts": [{ "text": "Summarize Cloudflare AI Gateway benefits in two concise sentences." }] }\n  ]\n}',
+  },
+};
+
 export function AiPlaygroundSection({
   accountId,
   models,
@@ -38,9 +61,7 @@ export function AiPlaygroundSection({
   const [credentialId, setCredentialId] = useState('');
   const [model, setModel] = useState(initialModel || models[0]?.name || '@cf/meta/llama-3.1-8b-instruct');
   const [timeoutSec, setTimeoutSec] = useState('20');
-  const [inputJson, setInputJson] = useState(
-    '{\n  "messages": [\n    { "role": "user", "content": "Summarize Cloudflare Workers edge benefits in two concise sentences." }\n  ]\n}'
-  );
+  const [inputJson, setInputJson] = useState(DEFAULT_TEMPLATES['workers-ai'].payload);
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +76,28 @@ export function AiPlaygroundSection({
     result: unknown;
   } | null>(null);
 
+  useEffect(() => {
+    if (initialModel) {
+      setProvider('workers-ai');
+      setModel(initialModel);
+    }
+  }, [initialModel]);
+
+  useEffect(() => {
+    setGatewayId('');
+    setCredentialId('');
+    setOutput(null);
+    setError(null);
+  }, [accountId]);
+
   const payloadBytes = useMemo(() => new TextEncoder().encode(inputJson).byteLength, [inputJson]);
   const matchingCreds = credentials.filter((c) => c.provider === provider);
+
+  const applyTemplate = (targetProvider: AiGatewayProviderMeta['id']) => {
+    const tpl = DEFAULT_TEMPLATES[targetProvider] || DEFAULT_TEMPLATES.openai;
+    setModel(targetProvider === 'workers-ai' ? models[0]?.name || tpl.model : tpl.model);
+    setInputJson(tpl.payload);
+  };
 
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,12 +181,18 @@ export function AiPlaygroundSection({
                   aria-label="Playground provider"
                   value={provider}
                   onChange={(e) => {
-                    setProvider(e.target.value as AiGatewayProviderMeta['id']);
+                    const next = e.target.value as AiGatewayProviderMeta['id'];
+                    setProvider(next);
                     setCredentialId('');
+                    setOutput(null);
                   }}
                 >
                   {providers
-                    .filter((p) => ['workers-ai', 'openai', 'anthropic', 'groq', 'mistral', 'perplexity'].includes(p.id))
+                    .filter((p) =>
+                      ['workers-ai', 'openai', 'anthropic', 'google-ai-studio', 'groq', 'mistral', 'perplexity'].includes(
+                        p.id
+                      )
+                    )
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.displayName}
@@ -212,6 +259,11 @@ export function AiPlaygroundSection({
             <FormField
               label={`Request JSON Payload (${payloadBytes.toLocaleString()} / ${MAX_BYTES.toLocaleString()} bytes)`}
             >
+              <div className="flex justify-end mb-1">
+                <Button type="button" variant="ghost" size="xs" onClick={() => applyTemplate(provider)}>
+                  Load sample template
+                </Button>
+              </div>
               <Textarea
                 rows={8}
                 mono
@@ -258,7 +310,7 @@ export function AiPlaygroundSection({
                 </div>
                 <div className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
                   <div className="text-[10px] text-zinc-500">Latency</div>
-                  <div className="font-mono font-medium">{output.latencyMs}ms</div>
+                  <div className="font-mono tabular-nums font-medium">{output.latencyMs}ms</div>
                 </div>
                 <div className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
                   <div className="text-[10px] text-zinc-500">Cache Header</div>
@@ -266,7 +318,7 @@ export function AiPlaygroundSection({
                 </div>
                 <div className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
                   <div className="text-[10px] text-zinc-500">Tokens</div>
-                  <div className="font-mono font-medium">
+                  <div className="font-mono tabular-nums font-medium">
                     {output.usage?.totalTokens ??
                       (output.usage ? `${output.usage.promptTokens ?? 0}/${output.usage.completionTokens ?? 0}` : 'Not reported')}
                   </div>

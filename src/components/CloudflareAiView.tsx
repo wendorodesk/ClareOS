@@ -77,6 +77,7 @@ export function CloudflareAiView({
   const [models, setModels] = useState<WorkersAiModelItem[]>([]);
   const [taskCategories, setTaskCategories] = useState<Array<{ name: string; count: number }>>([]);
   const [modelSearch, setModelSearch] = useState('');
+  const [committedModelSearch, setCommittedModelSearch] = useState('');
   const [selectedTask, setSelectedTask] = useState('');
 
   // Gateways state
@@ -100,6 +101,17 @@ export function CloudflareAiView({
     }
   }, [connectedAccounts, selectedAccountId]);
 
+  useEffect(() => {
+    setOverview(null);
+    setModels([]);
+    setTaskCategories([]);
+    setGateways([]);
+    setProviderCredentials([]);
+    setAnalyticsGatewayId('');
+    setPlaygroundInitialModel(undefined);
+    setError(null);
+  }, [selectedAccountId]);
+
   const loadOverview = useCallback(async () => {
     if (!selectedAccountId || !canUseAi) return;
     setLoading(true);
@@ -116,34 +128,38 @@ export function CloudflareAiView({
     }
   }, [selectedAccountId, canUseAi]);
 
-  const loadModels = useCallback(async () => {
-    if (!selectedAccountId || !canUseAi) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = new URLSearchParams();
-      if (modelSearch.trim()) qs.set('search', modelSearch.trim());
-      if (selectedTask.trim()) qs.set('task', selectedTask.trim());
-      const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const res = await apiFetch<{
-        models: WorkersAiModelItem[];
-        taskCategories?: Array<{ name: string; count: number }>;
-        available?: boolean;
-        status?: 'available' | 'permission_denied' | 'unavailable';
-        reason?: string | null;
-      }>(`/api/ai/cloudflare/${selectedAccountId}/models${suffix}`);
+  const loadModels = useCallback(
+    async (overrideSearch?: string) => {
+      if (!selectedAccountId || !canUseAi) return;
+      const effectiveSearch = overrideSearch !== undefined ? overrideSearch : committedModelSearch;
+      setLoading(true);
+      setError(null);
+      try {
+        const qs = new URLSearchParams();
+        if (effectiveSearch.trim()) qs.set('search', effectiveSearch.trim());
+        if (selectedTask.trim()) qs.set('task', selectedTask.trim());
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+        const res = await apiFetch<{
+          models: WorkersAiModelItem[];
+          taskCategories?: Array<{ name: string; count: number }>;
+          available?: boolean;
+          status?: 'available' | 'permission_denied' | 'unavailable';
+          reason?: string | null;
+        }>(`/api/ai/cloudflare/${selectedAccountId}/models${suffix}`);
 
-      setModels(res.models || []);
-      setTaskCategories(res.taskCategories || []);
-      setModelsAvailable(res.available !== false);
-      setModelsAvailabilityStatus(res.status || 'available');
-      setModelsUnavailableReason(res.reason ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Workers AI model catalog');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedAccountId, modelSearch, selectedTask, canUseAi]);
+        setModels(res.models || []);
+        setTaskCategories(res.taskCategories || []);
+        setModelsAvailable(res.available !== false);
+        setModelsAvailabilityStatus(res.status || 'available');
+        setModelsUnavailableReason(res.reason ?? null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load Workers AI model catalog');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [selectedAccountId, committedModelSearch, selectedTask, canUseAi]
+  );
 
   const loadGateways = useCallback(async () => {
     if (!selectedAccountId || !canUseAi) return;
@@ -313,7 +329,10 @@ export function CloudflareAiView({
           loading={loading}
           onChangeSearch={setModelSearch}
           onChangeTask={setSelectedTask}
-          onSearchSubmit={() => void loadModels()}
+          onSearchSubmit={() => {
+            setCommittedModelSearch(modelSearch);
+            void loadModels(modelSearch);
+          }}
           onOpenInPlayground={(modelName) => {
             setPlaygroundInitialModel(modelName);
             setActiveSection('playground');

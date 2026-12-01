@@ -1226,6 +1226,7 @@ export interface WorkersAiModelItem {
   id: string;
   name: string;
   description: string;
+  taskName?: string | null;
   task: { id: string | null; name: string; description: string } | null;
   tags: string[];
   properties: Array<{ property_id: string; value: unknown }>;
@@ -1345,8 +1346,10 @@ export interface AiGatewayAnalyticsSummary {
     p95DurationMs: number | null;
     totalTokensIn: number | null;
     totalTokensOut: number | null;
+    totalTokens: number | null;
     tokenMetricsAvailable: boolean;
     totalCost: number | null;
+    estimatedCostUsd: number | null;
     costMetricsAvailable: boolean;
   };
   byProvider: Array<{

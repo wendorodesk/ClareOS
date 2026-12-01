@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Info, Play, Search, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import type { WorkersAiModelItem } from '../../types/api';
@@ -47,6 +47,11 @@ export function WorkersAiSection({
     unavailableReason: string | null;
   } | null>(null);
 
+  useEffect(() => {
+    setSelectedModelName('');
+    setDetailData(null);
+  }, [accountId]);
+
   const activeModel =
     models.find((m) => m.name === selectedModelName) || models[0] || null;
 
@@ -90,7 +95,13 @@ export function WorkersAiSection({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <Card padding="md" className="lg:col-span-5 space-y-3">
-          <div className="flex flex-col sm:flex-row gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSearchSubmit();
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <Input
@@ -116,10 +127,10 @@ export function WorkersAiSection({
                 </option>
               ))}
             </Select>
-            <Button variant="outline" size="sm" onClick={onSearchSubmit} loading={loading}>
+            <Button type="submit" variant="outline" size="sm" loading={loading}>
               Filter
             </Button>
-          </div>
+          </form>
 
           <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl max-h-[28rem] overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
             {models.length === 0 ? (

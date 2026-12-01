@@ -193,9 +193,9 @@ export function AiAnalyticsSection({
               <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                 Token Usage (Reported by Cloudflare Logs)
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+              <div className="mt-1 font-mono tabular-nums text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 {analytics.metrics.tokenMetricsAvailable
-                  ? `In: ${analytics.metrics.totalTokensIn ?? 0} · Out: ${analytics.metrics.totalTokensOut ?? 0}`
+                  ? `${(analytics.metrics.totalTokens ?? (analytics.metrics.totalTokensIn ?? 0) + (analytics.metrics.totalTokensOut ?? 0)).toLocaleString()} total (In: ${(analytics.metrics.totalTokensIn ?? 0).toLocaleString()} · Out: ${(analytics.metrics.totalTokensOut ?? 0).toLocaleString()})`
                   : 'Unavailable (not reported in gateway logs)'}
               </div>
             </div>
@@ -203,10 +203,10 @@ export function AiAnalyticsSection({
               <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                 Cost Telemetry (Reported by Cloudflare Logs)
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+              <div className="mt-1 font-mono tabular-nums text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 {analytics.metrics.costMetricsAvailable
-                  ? `$${analytics.metrics.totalCost}`
-                  : 'Unavailable (not reported by provider logs)'}
+                  ? `$${analytics.metrics.estimatedCostUsd ?? analytics.metrics.totalCost}`
+                  : 'Unavailable (not reported by provider logs; ClareOS does not estimate costs)'}
               </div>
             </div>
           </Card>
@@ -231,9 +231,9 @@ export function AiAnalyticsSection({
                       {analytics.byProvider.map((p) => (
                         <tr key={p.provider}>
                           <td className="py-1.5 px-2 font-mono font-medium">{p.provider}</td>
-                          <td className="py-1.5 px-2 font-mono">{p.requests}</td>
-                          <td className="py-1.5 px-2 font-mono">{p.cacheHits}</td>
-                          <td className="py-1.5 px-2 font-mono">
+                          <td className="py-1.5 px-2 font-mono tabular-nums">{p.requests}</td>
+                          <td className="py-1.5 px-2 font-mono tabular-nums">{p.cacheHits}</td>
+                          <td className="py-1.5 px-2 font-mono tabular-nums">
                             {p.avgDurationMs !== null ? `${p.avgDurationMs}ms` : 'Unavailable'}
                           </td>
                         </tr>
@@ -262,8 +262,8 @@ export function AiAnalyticsSection({
                       {analytics.byModel.map((m) => (
                         <tr key={`${m.provider}-${m.model}`}>
                           <td className="py-1.5 px-2 font-mono truncate max-w-[220px]">{m.model}</td>
-                          <td className="py-1.5 px-2 font-mono">{m.requests}</td>
-                          <td className="py-1.5 px-2 font-mono">{m.failureCount}</td>
+                          <td className="py-1.5 px-2 font-mono tabular-nums">{m.requests}</td>
+                          <td className="py-1.5 px-2 font-mono tabular-nums">{m.failureCount}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -306,21 +306,21 @@ export function AiAnalyticsSection({
                   <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {analytics.recentLogs.slice(0, 20).map((log) => (
                       <tr key={log.id}>
-                        <td className="py-1.5 px-2 font-mono text-[11px] text-zinc-500">
+                        <td className="py-1.5 px-2 font-mono tabular-nums text-[11px] text-zinc-500">
                           {log.created_at ? formatDateTime(log.created_at) : '—'}
                         </td>
                         <td className="py-1.5 px-2 font-mono text-[11px]">
                           {log.provider} / {log.model}
                         </td>
-                        <td className="py-1.5 px-2 font-mono text-[11px]">
-                          <span className={log.success ? 'text-emerald-600' : 'text-red-600'}>
+                        <td className="py-1.5 px-2 font-mono tabular-nums text-[11px]">
+                          <span className={log.success ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
                             {log.success ? 'OK' : 'ERR'} {log.status_code ?? ''}
                           </span>
                         </td>
                         <td className="py-1.5 px-2 font-mono text-[11px]">
                           {log.cached ? 'HIT' : 'MISS'}
                         </td>
-                        <td className="py-1.5 px-2 font-mono text-[11px]">
+                        <td className="py-1.5 px-2 font-mono tabular-nums text-[11px]">
                           {log.duration !== null ? `${log.duration}ms` : '—'}
                         </td>
                       </tr>

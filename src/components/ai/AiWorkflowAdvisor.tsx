@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, ShieldAlert, Sparkles, XCircle } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
-import type { AiWorkflowProposalItem } from '../../types/api';
+import type { AiWorkflowProposalItem, WorkersAiModelItem } from '../../types/api';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { FeedbackBanner } from '../ui/FeedbackBanner';
-import { Textarea } from '../ui/FormControls';
+import { Select, Textarea } from '../ui/FormControls';
 import { useToast } from '../ui/ToastProvider';
 
 interface AiWorkflowAdvisorProps {
@@ -37,6 +37,9 @@ export function AiWorkflowAdvisor({
   const [executing, setExecuting] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [workersAiModels, setWorkersAiModels] = useState<WorkersAiModelItem[]>([]);
+  const [workersAiModel, setWorkersAiModel] = useState('');
   const [analysis, setAnalysis] = useState<{
     providerUsed: string;
     summary: string;
@@ -44,6 +47,47 @@ export function AiWorkflowAdvisor({
     recommendations: string[];
   } | null>(null);
   const [proposal, setProposal] = useState<AiWorkflowProposalItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ configured: boolean }>('/api/ai/status')
+      .then((res) => {
+        if (active) setGeminiConfigured(res.configured);
+      })
+      .catch(() => {
+        if (active) setGeminiConfigured(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (geminiConfigured !== false || !accountId) {
+      setWorkersAiModels([]);
+      setWorkersAiModel('');
+      return;
+    }
+    let active = true;
+    apiFetch<{ available?: boolean; models?: WorkersAiModelItem[] }>(
+      `/api/ai/cloudflare/${accountId}/models?task=${encodeURIComponent('Text Generation')}`
+    )
+      .then((res) => {
+        if (!active) return;
+        const list = res.models || [];
+        setWorkersAiModels(list);
+        setWorkersAiModel((prev) => (prev && list.some((m) => m.name === prev) ? prev : list[0]?.name || ''));
+      })
+      .catch(() => {
+        if (active) {
+          setWorkersAiModels([]);
+          setWorkersAiModel('');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [geminiConfigured, accountId]);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +108,7 @@ export function AiWorkflowAdvisor({
           accountId: accountId || undefined,
           zoneId: zoneId || undefined,
           gatewayId: gatewayId || undefined,
+          workersAiModel: geminiConfigured === false && workersAiModel ? workersAiModel : undefined,
           context,
         }),
       });
@@ -140,7 +185,35 @@ export function AiWorkflowAdvisor({
           onChange={(e) => setQuestion(e.target.value)}
           placeholder={placeholder}
         />
-        <div className="flex justify-end">
+
+        {geminiConfigured === false && accountId && workersAiModels.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+              Workers AI fallback model:
+            </span>
+            <Select
+              aria-label="Workers AI fallback model"
+              value={workersAiModel}
+              onChange={(e) => setWorkersAiModel(e.target.value)}
+              className="sm:max-w-xs"
+            >
+              {workersAiModels.slice(0, 20).map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            {geminiConfigured === false
+              ? workersAiModel
+                ? 'Using account Workers AI inference'
+                : 'Gemini key unset; connect an account with Workers AI for analysis'
+              : 'Read-only AI diagnosis; mutations require validation & confirmation'}
+          </span>
           <Button type="submit" variant="outline" size="xs" loading={analyzing}>
             <Sparkles className="w-3.5 h-3.5" />
             <span>Analyze &amp; Validate Proposal</span>
@@ -150,7 +223,12 @@ export function AiWorkflowAdvisor({
 
       {analysis && (
         <div className="border-t border-zinc-200 dark:border-zinc-800 pt-3 space-y-2">
-          <div className="font-semibold text-zinc-950 dark:text-zinc-50">{analysis.summary}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50">{analysis.summary}</div>
+            <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              engine: {analysis.providerUsed}
+            </span>
+          </div>
           <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">{analysis.explanation}</p>
           {analysis.recommendations.length > 0 && (
             <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">

@@ -1164,6 +1164,29 @@ export async function verifyAiProviderCredential(
     } finally {
       clearTimeout(timer);
     }
+  } else if (row.provider === 'google-ai-studio') {
+    const fetchFn = env.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetchFn('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
+        method: 'GET',
+        headers: { 'x-goog-api-key': secretPlaintext },
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        status = 'verified';
+        message = 'Google AI Studio API key verified via non-billable models endpoint.';
+      } else {
+        status = 'failed';
+        message = `Google AI Studio rejected credential verification (HTTP ${res.status}).`;
+      }
+    } catch (err) {
+      status = 'failed';
+      message = redactSecrets(err instanceof Error ? err.message : 'Verification request failed');
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   await env.DB.prepare(

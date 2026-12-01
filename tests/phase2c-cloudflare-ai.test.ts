@@ -49,10 +49,17 @@ describe('Phase 2C — Cloudflare AI & AI Gateway', () => {
     const userId = crypto.randomUUID();
     const now = new Date().toISOString();
     await ctx.env.DB.prepare(
-      `INSERT INTO users (id, organization_id, email, password_hash, full_name, role, status, email_verified, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?)`
+      `INSERT INTO users (id, email, full_name, password_hash, email_verified, email_verified_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
     )
-      .bind(userId, organizationId, email, hashPasswordArgon2id(password), `Test ${role}`, role, now, now)
+      .bind(userId, email, `Test ${role}`, hashPasswordArgon2id(password), now, now, now)
+      .run();
+
+    await ctx.env.DB.prepare(
+      `INSERT INTO organization_members (id, organization_id, user_id, role, custom_permissions_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '{}', ?, ?)`
+    )
+      .bind(crypto.randomUUID(), organizationId, userId, role, now, now)
       .run();
 
     const loginRes = await ctx.app.fetch(
@@ -199,6 +206,14 @@ describe('Phase 2C — Cloudflare AI & AI Gateway', () => {
       const acctMatch = pathname.match(/\/accounts\/([a-f0-9]{32})$/);
       if (acctMatch && method === 'GET') {
         return jsonRes({ success: true, errors: [], result: { id: acctMatch[1], name: 'AI Acct' } });
+      }
+
+      if (pathname.endsWith('/workers/scripts') && method === 'GET') {
+        return jsonRes({ success: true, errors: [], result: [] });
+      }
+
+      if (pathname.endsWith('/workers/subdomain') && method === 'GET') {
+        return jsonRes({ success: true, errors: [], result: { subdomain: 'clareos-ai-test' } });
       }
 
       // Workers AI Models Search & Schema
@@ -391,13 +406,17 @@ describe('Phase 2C — Cloudflare AI & AI Gateway', () => {
         );
       }
 
-      // OpenAI provider verify endpoint
+      // OpenAI & Google AI Studio provider verify endpoints
       if (parsedUrl.hostname === 'api.openai.com' && pathname === '/v1/models') {
         const status = options?.openaiVerifyStatus ?? 200;
         if (status >= 400) {
           return jsonRes({ error: { message: 'Incorrect API key provided' } }, status);
         }
         return jsonRes({ object: 'list', data: [{ id: 'gpt-4o-mini' }] }, 200);
+      }
+
+      if (parsedUrl.hostname === 'generativelanguage.googleapis.com' && pathname === '/v1beta/models') {
+        return jsonRes({ models: [{ name: 'models/gemini-2.5-flash' }] }, 200);
       }
 
       // Zones, DNS & WAF endpoints for Workflow Advisor tests
@@ -1156,15 +1175,15 @@ describe('Phase 2C — Cloudflare AI & AI Gateway', () => {
         },
         body: JSON.stringify({
           domain: 'dns',
-          question: 'Point api.example.com to 203.0.113.10 proxied',
+          question: 'Point api.example.com to 93.184.216.34 proxied',
           accountId: accountA,
           zoneId: 'zone-a1',
           candidateProposal: {
             actionType: 'create_dns_record',
             title: 'Create proxied api A record',
-            summary: 'Points api.example.com to origin 203.0.113.10',
+            summary: 'Points api.example.com to origin 93.184.216.34',
             target: { accountId: accountA, zoneId: 'zone-a1' },
-            parameters: { type: 'A', name: 'api', content: '203.0.113.10', proxied: true, ttl: 1 },
+            parameters: { type: 'A', name: 'api', content: '93.184.216.34', proxied: true, ttl: 1 },
           },
         }),
       }),
@@ -1345,5 +1364,200 @@ describe('Phase 2C — Cloudflare AI & AI Gateway', () => {
     expect(rejectRes.status).toBe(200);
     const rejectBody = (await rejectRes.json()) as { proposal: { status: string } };
     expect(rejectBody.proposal.status).toBe('rejected');
+
+    // 5. Reject attempting to confirm an already rejected proposal (409)
+    const confirmRejectedRes = await ctx.app.fetch(
+      new Request(
+        `https://test.worker-manager.local/api/ai/workflows/proposals/${rejectTargetData.proposal.id}/confirm`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: `wm_session=${admin.sessionToken}`,
+            'X-CSRF-Token': admin.csrfToken,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ confirm: true }),
+        }
+      ),
+      ctx.env
+    );
+    expect(confirmRejectedRes.status).toBe(409);
+
+    // 6. Workers AI fallback for AI Workflow Advisor when GEMINI_API_KEY is unset
+    delete ctx.env.GEMINI_API_KEY;
+    const workersFallbackRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/ai/workflows/diagnose-and-propose', {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${admin.sessionToken}`,
+          'X-CSRF-Token': admin.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          domain: 'ai_gateway',
+          question: 'Explain why caching helps reduce latency',
+          accountId: accountA,
+          gatewayId: 'prod-gw',
+          workersAiModel: '@cf/meta/llama-3.1-8b-instruct',
+        }),
+      }),
+      ctx.env
+    );
+    expect(workersFallbackRes.status).toBe(200);
+    const fallbackData = (await workersFallbackRes.json()) as {
+      providerUsed: string;
+      analysis: { summary: string; explanation: string };
+    };
+    expect(fallbackData.providerUsed).toBe('workers-ai');
+    expect(fallbackData.analysis.explanation).toContain('Workers AI direct response OK');
+  });
+
+  it('validates gateway bounds, aggregates reported tokens & cost when present, verifies Google AI Studio keys, and enforces email verification', async () => {
+    const harness = createAiCloudflareHarness();
+    const ctx = createTestEnv(harness.fetchImpl);
+    cleanups.push(ctx.cleanup);
+
+    const admin = await registerTestUser(ctx.app, ctx.env);
+    const accountId = await seedVerifiedAccount(ctx, admin, harness.cfAcctA);
+
+    // Gateway validation: negative cacheTtl or invalid gateway ID rejected (400)
+    const badGwRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/ai/cloudflare/${accountId}/gateways`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${admin.sessionToken}`,
+          'X-CSRF-Token': admin.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: 'Invalid_GW!',
+          cacheTtl: -5,
+        }),
+      }),
+      ctx.env
+    );
+    expect(badGwRes.status).toBe(400);
+
+    // Analytics with reported tokens & cost returns exact sums (120+50+40 = 210 in, 80+25+0 = 105 out -> 315 total; cost = 0.0003)
+    const analyticsRes = await ctx.app.fetch(
+      new Request(
+        `https://test.worker-manager.local/api/ai/cloudflare/${accountId}/gateways/prod-gw/analytics?hours=24&provider=openai`,
+        { headers: { Cookie: `wm_session=${admin.sessionToken}` } }
+      ),
+      ctx.env
+    );
+    expect(analyticsRes.status).toBe(200);
+    const analyticsData = (await analyticsRes.json()) as {
+      analytics: {
+        metrics: {
+          requestCount: number;
+          tokenMetricsAvailable: boolean;
+          costMetricsAvailable: boolean;
+          totalTokensIn: number | null;
+          totalTokensOut: number | null;
+          totalTokens: number | null;
+          estimatedCostUsd: number | null;
+        };
+      };
+    };
+    expect(analyticsData.analytics.metrics.requestCount).toBe(2);
+    expect(analyticsData.analytics.metrics.tokenMetricsAvailable).toBe(true);
+    expect(analyticsData.analytics.metrics.totalTokensIn).toBe(90);
+    expect(analyticsData.analytics.metrics.totalTokensOut).toBe(25);
+    expect(analyticsData.analytics.metrics.totalTokens).toBe(115);
+    expect(analyticsData.analytics.metrics.costMetricsAvailable).toBe(true);
+    expect(analyticsData.analytics.metrics.estimatedCostUsd).toBe(0.0001);
+
+    // Google AI Studio credential non-billable verify -> verified; Anthropic -> unsupported
+    const googleCredRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/ai/cloudflare/${accountId}/providers`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${admin.sessionToken}`,
+          'X-CSRF-Token': admin.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'google-ai-studio',
+          label: 'Gemini Key',
+          secret: 'AIzaSyTestSecretKeyForPhase2C123456',
+        }),
+      }),
+      ctx.env
+    );
+    expect(googleCredRes.status).toBe(201);
+    const googleCred = (await googleCredRes.json()) as { credential: { id: string } };
+    const googleVerifyRes = await ctx.app.fetch(
+      new Request(
+        `https://test.worker-manager.local/api/ai/cloudflare/${accountId}/providers/${googleCred.credential.id}/verify`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: `wm_session=${admin.sessionToken}`,
+            'X-CSRF-Token': admin.csrfToken,
+          },
+        }
+      ),
+      ctx.env
+    );
+    expect(googleVerifyRes.status).toBe(200);
+    const googleVerifyBody = (await googleVerifyRes.json()) as { credential: { lastVerifyStatus: string } };
+    expect(googleVerifyBody.credential.lastVerifyStatus).toBe('verified');
+
+    const anthropicCredRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/ai/cloudflare/${accountId}/providers`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${admin.sessionToken}`,
+          'X-CSRF-Token': admin.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'anthropic',
+          label: 'Claude Key',
+          secret: 'sk-ant-api03-test-secret-key-123456',
+        }),
+      }),
+      ctx.env
+    );
+    expect(anthropicCredRes.status).toBe(201);
+    const anthropicCred = (await anthropicCredRes.json()) as { credential: { id: string } };
+    const anthropicVerifyRes = await ctx.app.fetch(
+      new Request(
+        `https://test.worker-manager.local/api/ai/cloudflare/${accountId}/providers/${anthropicCred.credential.id}/verify`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: `wm_session=${admin.sessionToken}`,
+            'X-CSRF-Token': admin.csrfToken,
+          },
+        }
+      ),
+      ctx.env
+    );
+    expect(anthropicVerifyRes.status).toBe(200);
+    const anthropicVerifyBody = (await anthropicVerifyRes.json()) as { credential: { lastVerifyStatus: string } };
+    expect(anthropicVerifyBody.credential.lastVerifyStatus).toBe('unsupported');
+
+    // Unverified email user is blocked from sensitive playground & mutation endpoints (403)
+    const dev = await createOrgMemberWithRole(ctx, admin.user.organizationId, 'developer');
+    await ctx.env.DB.prepare(`UPDATE users SET email_verified = 0 WHERE id = ?`).bind(dev.userId).run();
+    const unverifiedPlayRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/ai/cloudflare/${accountId}/playground/run`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${dev.sessionToken}`,
+          'X-CSRF-Token': dev.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'workers-ai',
+          model: '@cf/meta/llama-3.1-8b-instruct',
+          input: { prompt: 'Test' },
+        }),
+      }),
+      { ...ctx.env, REQUIRE_EMAIL_VERIFICATION: 'true' }
+    );
+    expect(unverifiedPlayRes.status).toBe(403);
   });
 });

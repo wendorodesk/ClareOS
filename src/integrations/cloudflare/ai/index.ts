@@ -61,7 +61,7 @@ export const SUPPORTED_AI_GATEWAY_PROVIDERS: readonly AiGatewayProviderMeta[] = 
     description: 'Route Gemini API calls through Cloudflare AI Gateway.',
     authMethods: ['api_key'],
     requiresBaseUrl: false,
-    supportsDirectVerification: false,
+    supportsDirectVerification: true,
     gatewaySlug: 'google-ai-studio',
     docsHint: 'Google AI Studio API key encrypted at rest.',
   },
@@ -155,6 +155,7 @@ export interface NormalizedWorkersAiModel {
   id: string;
   name: string;
   description: string;
+  taskName: string | null;
   task: { id: string | null; name: string; description: string } | null;
   tags: string[];
   properties: Array<{ property_id: string; value: unknown }>;
@@ -223,8 +224,10 @@ export interface AiGatewayAnalyticsSummary {
     p95DurationMs: number | null;
     totalTokensIn: number | null;
     totalTokensOut: number | null;
+    totalTokens: number | null;
     tokenMetricsAvailable: boolean;
     totalCost: number | null;
+    estimatedCostUsd: number | null;
     costMetricsAvailable: boolean;
   };
   byProvider: Array<{
@@ -273,6 +276,7 @@ function normalizeWorkersAiModel(raw: Record<string, unknown>): NormalizedWorker
     id: String(raw.id || name),
     name,
     description: String(raw.description || ''),
+    taskName: taskObj?.name || null,
     task: taskObj,
     tags,
     properties,
@@ -304,6 +308,7 @@ export async function checkWorkersAiAvailability(
   } catch (err) {
     const norm = normalizeCloudflareError(err, 'Workers AI capability check failed');
     const isPerm = norm.status === 401 || norm.status === 403;
+    const isRateLimited = norm.status === 429;
     return {
       available: false,
       status: isPerm ? 'permission_denied' : 'unavailable',
@@ -312,7 +317,9 @@ export async function checkWorkersAiAvailability(
       sampleModelsCount: 0,
       permissionsHint: isPerm
         ? 'Ensure the connected Cloudflare API token or OAuth session includes Workers AI Read / Run permissions.'
-        : null,
+        : isRateLimited
+          ? 'Cloudflare API rate limit reached while probing Workers AI. Wait briefly and retry.'
+          : null,
     };
   }
 }
@@ -347,7 +354,7 @@ export async function discoverWorkersAiCatalog(
     const rawModels = await listWorkersAiModels(env, token, accountId, {
       search: options?.search,
       task: options?.task,
-      perPage: options?.perPage ?? 80,
+      perPage: options?.perPage ?? 100,
     });
     const models = rawModels
       .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
@@ -927,8 +934,10 @@ export function aggregateAiGatewayMetrics(
       p95DurationMs,
       totalTokensIn: hasTokens ? tokensInSum : null,
       totalTokensOut: hasTokens ? tokensOutSum : null,
+      totalTokens: hasTokens ? tokensInSum + tokensOutSum : null,
       tokenMetricsAvailable: hasTokens,
       totalCost: hasCost ? Number(costSum.toFixed(6)) : null,
+      estimatedCostUsd: hasCost ? Number(costSum.toFixed(6)) : null,
       costMetricsAvailable: hasCost,
     },
     byProvider: Array.from(providerBuckets.values())
@@ -1065,9 +1074,21 @@ export async function runAiGatewayPlaygroundInference(
         max_tokens: typeof params.input.max_tokens === 'number' ? params.input.max_tokens : 512,
         ...params.input,
       };
+    } else if (params.provider === 'google-ai-studio') {
+      const cleanModel = params.model.trim().replace(/^models\//, '');
+      if (!/^[a-zA-Z0-9._-]{2,120}$/.test(cleanModel)) {
+        throw new CloudflareApiException('Invalid Google AI Studio model identifier.', 400);
+      }
+      targetUrl = `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(cfAccountId)}/${encodeURIComponent(gatewayId)}/google-ai-studio/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+      if (!params.providerApiKey) {
+        throw new CloudflareApiException('No encrypted Google AI Studio credential is configured for this account.', 400);
+      }
+      headers['x-goog-api-key'] = params.providerApiKey;
+      headers['cf-aig-authorization'] = `Bearer ${token}`;
+      payload = params.input;
     } else {
       throw new CloudflareApiException(
-        `Playground direct routing for provider "${params.provider}" is not supported without a compatible schema endpoint; configure it in AI Gateway or use Workers AI / OpenAI-compatible providers.`,
+        `Playground direct routing for provider "${params.provider}" is not supported without a compatible schema endpoint; configure it in AI Gateway or use Workers AI / OpenAI / Anthropic / Google AI Studio / OpenAI-compatible providers.`,
         400
       );
     }
