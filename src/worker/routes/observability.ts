@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { CloudflareApiException, queryAnalyticsEngineSql } from '../../integrations/cloudflare';
 import { CloudflareApiClient } from '../cloudflare-api';
 import { generateUuid, redactSecrets } from '../crypto';
 import { authMiddleware, getClientIp, recordAuditLog, requirePermission, requireVerifiedEmail } from '../security';
@@ -430,6 +431,40 @@ observabilityRoutes.delete('/api/observability/alerts/:id', authMiddleware(), re
     return c.json({ error: 'Alert webhook not found' }, 404);
   }
   return c.json({ success: true });
+});
+
+observabilityRoutes.post('/api/observability/analytics-engine/query', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      accountId: z.string().uuid(),
+      sql: z.string().min(1).max(16000),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid Analytics Engine SQL query payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  const account = await c.env.DB.prepare(
+    `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
+  )
+    .bind(parsed.data.accountId, auth.organizationId)
+    .first<CloudflareAccountRow>();
+
+  if (!account) {
+    return c.json({ error: 'Cloudflare account not found' }, 404);
+  }
+
+  try {
+    const token = await resolveAccountToken(c.env, account);
+    const result = await queryAnalyticsEngineSql(c.env, token, account.cf_account_id, parsed.data.sql);
+    return c.json(result);
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Analytics Engine query failed') }, status as 400);
+  }
 });
 
 export { observabilityRoutes };

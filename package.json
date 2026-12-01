@@ -16,6 +16,7 @@
     "deploy": "tsx scripts/one-click-deploy.ts --preflight && npm run build && wrangler deploy && tsx scripts/one-click-deploy.ts --post-deploy",
     "deploy:check": "tsx scripts/one-click-deploy.ts --check",
     "deploy:migrate": "wrangler d1 migrations apply DB --remote",
+    "deploy:one-click": "tsx scripts/cloudflare-deploy.ts --mode=install --auto-secrets",
     "security:scan-history": "tsx scripts/scan-git-history.ts"
   },
   "dependencies": {
@@ -59,5 +60,27 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "wrangler": "4.169.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Primary Cloudflare D1 relational database for ClareOS tenant, project, deployment, and auth state."
+      },
+      "APP_KV": {
+        "description": "Cloudflare Workers KV namespace for rate limiting, session caching, and ephemeral OAuth/proxy state."
+      },
+      "SOURCE_BUCKET": {
+        "description": "Cloudflare R2 bucket for immutable project revisions, source packages, and backups."
+      },
+      "ENCRYPTION_KEY": {
+        "description": "256-bit AES-GCM master key used to encrypt stored Cloudflare tokens and Worker secrets."
+      },
+      "APP_URL": {
+        "description": "Canonical HTTPS origin URL for OAuth callbacks, WebAuthn RP IDs, and transactional email links."
+      },
+      "SESSION_SECRET": {
+        "description": "HMAC-SHA256 signing secret used to harden session cookies and CSRF tokens."
+      }
+    }
   }
 }

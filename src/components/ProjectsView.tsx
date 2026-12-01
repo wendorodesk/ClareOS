@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -26,8 +26,9 @@ import type {
   Role,
   WorkerProject,
 } from '../types/api';
-import { CodeEditor } from './CodeEditor';
 import { DocHelpButton } from './DocsView';
+
+const CodeEditor = lazy(() => import('./CodeEditor').then((m) => ({ default: m.CodeEditor })));
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -913,14 +914,16 @@ export function ProjectsView({
                           </div>
                         )}
 
-                        <CodeEditor
-                          value={editorText}
-                          onChange={(val) => setEditorText(val)}
-                          fileName={activeFile.file_path}
-                          readOnly={!canModify}
-                          minHeight="400px"
-                          onSaveShortcut={canModify ? handleSaveFile : undefined}
-                        />
+                        <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading editor...</div>}>
+                          <CodeEditor
+                            value={editorText}
+                            onChange={(val) => setEditorText(val)}
+                            fileName={activeFile.file_path}
+                            readOnly={!canModify}
+                            minHeight="400px"
+                            onSaveShortcut={canModify ? handleSaveFile : undefined}
+                          />
+                        </Suspense>
                       </>
                     ) : (
                       <div className="p-8 text-xs text-zinc-500 dark:text-zinc-400">Select a module file to view or edit.</div>

@@ -1,11 +1,35 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import {
+  CloudflareApiException,
+  createZoneWorkerRoute,
+  deleteWorkerScript,
+  getWorkerDetails,
+  listWorkerCustomDomains,
+  rollbackWorkerToVersion,
+  updateWorkerSettings,
+} from '../../integrations/cloudflare';
+import { redactSecrets } from '../crypto';
 import { authMiddleware, getClientIp, recordAuditLog, requirePermission, requireVerifiedEmail } from '../security';
-import { type CloudflareAccountRow } from '../services/credentials';
+import { resolveAccountToken, type CloudflareAccountRow } from '../services/credentials';
 import { syncAccountInventory, syncAllConnectedAccounts } from '../services/inventory';
 import type { AppVariables, WorkerEnv } from '../types';
 
 const workerRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
+
+async function loadWorkerAccountAndToken(env: WorkerEnv, organizationId: string, accountId: string) {
+  const account = await env.DB.prepare(
+    `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
+  )
+    .bind(accountId, organizationId)
+    .first<CloudflareAccountRow>();
+
+  if (!account) {
+    return null;
+  }
+  const token = await resolveAccountToken(env, account);
+  return { account, token };
+}
 
 workerRoutes.get('/api/workers', authMiddleware(), requirePermission('workers.read'), async (c) => {
   const auth = c.get('auth');
@@ -73,6 +97,188 @@ workerRoutes.get('/api/workers', authMiddleware(), requirePermission('workers.re
       totalPages: Math.max(1, Math.ceil((totalRow?.total ?? 0) / pageSize)),
     },
   });
+});
+
+workerRoutes.get('/api/workers/:accountId/domains', authMiddleware(), requirePermission('workers.read'), async (c) => {
+  const auth = c.get('auth');
+  const accountId = c.req.param('accountId') || '';
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+    const domains = await listWorkerCustomDomains(c.env, loaded.token, loaded.account.cf_account_id);
+    return c.json({ domains });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to list Worker custom domains') }, status as 400);
+  }
+});
+
+workerRoutes.get('/api/workers/:accountId/:scriptName/details', authMiddleware(), requirePermission('workers.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, scriptName } = c.req.param();
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+    const details = await getWorkerDetails(c.env, loaded.token, loaded.account.cf_account_id, scriptName);
+    return c.json({ details });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to fetch Worker details') }, status as 400);
+  }
+});
+
+workerRoutes.patch('/api/workers/:accountId/:scriptName/settings', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('workers.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, scriptName } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      compatibilityDate: z.string().min(4).max(32).optional(),
+      compatibilityFlags: z.array(z.string().min(1).max(64)).optional(),
+      logpush: z.boolean().optional(),
+      placementMode: z.enum(['smart', 'off']).optional(),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid Worker settings payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+
+    const payload: Record<string, unknown> = {};
+    if (parsed.data.compatibilityDate !== undefined) payload.compatibility_date = parsed.data.compatibilityDate;
+    if (parsed.data.compatibilityFlags !== undefined) payload.compatibility_flags = parsed.data.compatibilityFlags;
+    if (parsed.data.logpush !== undefined) payload.logpush = parsed.data.logpush;
+    if (parsed.data.placementMode !== undefined) {
+      payload.placement = parsed.data.placementMode === 'smart' ? { mode: 'smart' } : {};
+    }
+
+    const settings = await updateWorkerSettings(c.env, loaded.token, loaded.account.cf_account_id, scriptName, payload);
+    return c.json({ settings });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to update Worker settings') }, status as 400);
+  }
+});
+
+workerRoutes.post('/api/workers/:accountId/:scriptName/rollback', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('workers.deploy'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, scriptName } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      versionId: z.string().min(1).max(200),
+      message: z.string().max(240).optional(),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Valid versionId is required for Worker rollback', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+    const deployment = await rollbackWorkerToVersion(
+      c.env,
+      loaded.token,
+      loaded.account.cf_account_id,
+      scriptName,
+      parsed.data.versionId,
+      parsed.data.message
+    );
+    await recordAuditLog(c.env, {
+      organizationId: auth.organizationId,
+      actorUserId: auth.userId,
+      action: 'workers.rollback',
+      resourceType: 'worker_script',
+      resourceId: scriptName,
+      status: 'success',
+      ipAddress: getClientIp(c),
+      details: { accountId, versionId: parsed.data.versionId },
+    });
+    return c.json({ deployment });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to rollback Worker') }, status as 400);
+  }
+});
+
+workerRoutes.post('/api/workers/:accountId/zones/:zoneId/routes', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('workers.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, zoneId } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      pattern: z.string().min(3).max(255),
+      scriptName: z.string().min(1).max(63),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid route payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+    const route = await createZoneWorkerRoute(
+      c.env,
+      loaded.token,
+      zoneId,
+      parsed.data.pattern,
+      parsed.data.scriptName
+    );
+    return c.json({ route }, 201);
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to create Worker route') }, status as 400);
+  }
+});
+
+workerRoutes.delete('/api/workers/:accountId/:scriptName', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('workers.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, scriptName } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z.object({ confirm: z.literal(true) }).safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Confirmation { confirm: true } is required to delete a Worker script' }, 400);
+  }
+
+  try {
+    const loaded = await loadWorkerAccountAndToken(c.env, auth.organizationId, accountId);
+    if (!loaded) {
+      return c.json({ error: 'Cloudflare account not found' }, 404);
+    }
+    const result = await deleteWorkerScript(c.env, loaded.token, loaded.account.cf_account_id, scriptName);
+    await recordAuditLog(c.env, {
+      organizationId: auth.organizationId,
+      actorUserId: auth.userId,
+      action: 'workers.deleted',
+      resourceType: 'worker_script',
+      resourceId: scriptName,
+      status: 'success',
+      ipAddress: getClientIp(c),
+      details: { accountId },
+    });
+    return c.json({ success: true, result });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to delete Worker script') }, status as 400);
+  }
 });
 
 workerRoutes.get('/api/workers/:id', authMiddleware(), requirePermission('workers.read'), async (c) => {

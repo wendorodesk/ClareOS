@@ -1,30 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Loader2, PanelLeftOpen, Search } from 'lucide-react';
-import { AccountsView } from './components/AccountsView';
-import { AuthView } from './components/AuthView';
-import { DeploymentsView } from './components/DeploymentsView';
-import { DocsView, PublicDocsPage } from './components/DocsView';
-import { GitTriggersView } from './components/GitTriggersView';
-import { HistoryView, VersionsView } from './components/HistoryAndVersionsView';
-import { IdentitySecurityView } from './components/IdentitySecurityView';
-import { LandingView } from './components/LandingView';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { MobileBottomNavbar, MobileTabletHeader } from './components/layout/MobileTabletNav';
 import { ALL_NAV_ITEMS, NAV_SECTIONS, type NavTab, type PaletteEntry } from './components/layout/navigation';
 import { NotificationDrawer } from './components/layout/NotificationDrawer';
 import { WorkspaceSidebar } from './components/layout/SidebarNav';
-import { MonitoringView, SettingsView, TeamView } from './components/MonitoringAndTeamView';
-import { OrganizationsView } from './components/OrganizationsView';
-import { OverviewView } from './components/OverviewView';
-import { ProjectsView } from './components/ProjectsView';
-import { ResourcesView } from './components/ResourcesView';
-import { WorkerProxyView } from './components/WorkerProxyView';
-import { WorkersView } from './components/WorkersView';
 import { BrandMark } from './components/ui/BrandMark';
 import { FeedbackBanner } from './components/ui/FeedbackBanner';
 import { ToastProvider, useToast } from './components/ui/ToastProvider';
 import { apiFetch, clearAuthTokens, setAuthTokens } from './lib/api';
-import { ALL_DOCS } from './lib/docs-index';
+import type { DocEntry } from './lib/docs-index';
+
+const AccountsView = lazy(() => import('./components/AccountsView').then((m) => ({ default: m.AccountsView })));
+const AuthView = lazy(() => import('./components/AuthView').then((m) => ({ default: m.AuthView })));
+const DeploymentsView = lazy(() => import('./components/DeploymentsView').then((m) => ({ default: m.DeploymentsView })));
+const DocsView = lazy(() => import('./components/DocsView').then((m) => ({ default: m.DocsView })));
+const PublicDocsPage = lazy(() => import('./components/DocsView').then((m) => ({ default: m.PublicDocsPage })));
+const GitTriggersView = lazy(() => import('./components/GitTriggersView').then((m) => ({ default: m.GitTriggersView })));
+const HistoryView = lazy(() => import('./components/HistoryAndVersionsView').then((m) => ({ default: m.HistoryView })));
+const VersionsView = lazy(() => import('./components/HistoryAndVersionsView').then((m) => ({ default: m.VersionsView })));
+const IdentitySecurityView = lazy(() => import('./components/IdentitySecurityView').then((m) => ({ default: m.IdentitySecurityView })));
+const LandingView = lazy(() => import('./components/LandingView').then((m) => ({ default: m.LandingView })));
+const MonitoringView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.MonitoringView })));
+const SettingsView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.SettingsView })));
+const TeamView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.TeamView })));
+const OrganizationsView = lazy(() => import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationsView })));
+const OverviewView = lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })));
+const ProjectsView = lazy(() => import('./components/ProjectsView').then((m) => ({ default: m.ProjectsView })));
+const ResourcesView = lazy(() => import('./components/ResourcesView').then((m) => ({ default: m.ResourcesView })));
+const WorkerProxyView = lazy(() => import('./components/WorkerProxyView').then((m) => ({ default: m.WorkerProxyView })));
+const WorkersView = lazy(() => import('./components/WorkersView').then((m) => ({ default: m.WorkersView })));
 import {
   extractVerifyTokenFromLocation,
   submitOneClickEmailVerification,
@@ -120,6 +125,19 @@ function AppShell() {
   const [preselectedDeployProjectId, setPreselectedDeployProjectId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
+  const [allDocs, setAllDocs] = useState<DocEntry[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    import('./lib/docs-index')
+      .then((mod) => {
+        if (active) setAllDocs(mod.ALL_DOCS);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Command Palette & Notification Drawer state
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -251,7 +269,7 @@ function AppShell() {
       setActiveDocPath(docPath);
       setActiveDocAnchor(anchor ?? null);
       setActiveTab('docs');
-      const foundDoc = ALL_DOCS.find((d) => d.path === docPath);
+      const foundDoc = allDocs.find((d) => d.path === docPath);
       if (foundDoc && docPath !== 'README.md') {
         recordRecent({
           id: `doc:${docPath}`,
@@ -262,7 +280,7 @@ function AppShell() {
         });
       }
     },
-    [recordRecent]
+    [allDocs, recordRecent]
   );
 
   useEffect(() => {
@@ -766,7 +784,7 @@ function AppShell() {
     }
 
     // All live Documentation guides
-    for (const doc of ALL_DOCS) {
+    for (const doc of allDocs) {
       list.push({
         id: `doc:${doc.path}`,
         category: 'Documentation',
@@ -786,6 +804,7 @@ function AppShell() {
     accounts,
     projects,
     batches,
+    allDocs,
     handleSyncAll,
     refreshNotifications,
     openDoc,
@@ -863,14 +882,16 @@ function AppShell() {
 
   if (!user && publicLocation.route === 'docs') {
     return (
-      <PublicDocsPage
-        activeDocPath={publicLocation.docPath}
-        activeAnchor={publicLocation.docAnchor}
-        onSelectDoc={(docPath, anchor) => navigatePublic('docs', docPath, anchor)}
-        onNavigatePublic={navigatePublic}
-        themePreference={themePreference}
-        onChangeTheme={setThemePreference}
-      />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-xs text-zinc-500">Loading documentation...</div>}>
+        <PublicDocsPage
+          activeDocPath={publicLocation.docPath}
+          activeAnchor={publicLocation.docAnchor}
+          onSelectDoc={(docPath, anchor) => navigatePublic('docs', docPath, anchor)}
+          onNavigatePublic={navigatePublic}
+          themePreference={themePreference}
+          onChangeTheme={setThemePreference}
+        />
+      </Suspense>
     );
   }
 
@@ -894,11 +915,13 @@ function AppShell() {
   if (!user) {
     if (publicLocation.route === 'landing') {
       return (
-        <LandingView
-          onNavigatePublic={navigatePublic}
-          themePreference={themePreference}
-          onChangeTheme={setThemePreference}
-        />
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-xs text-zinc-500">Loading ClareOS...</div>}>
+          <LandingView
+            onNavigatePublic={navigatePublic}
+            themePreference={themePreference}
+            onChangeTheme={setThemePreference}
+          />
+        </Suspense>
       );
     }
 
@@ -913,15 +936,17 @@ function AppShell() {
     };
 
     return (
-      <AuthView
-        initialMode={authModeMap[publicLocation.route] ?? 'login'}
-        onNavigatePublic={navigatePublic}
-        onAuthenticated={handleAuthenticated}
-        themePreference={themePreference}
-        onChangeTheme={setThemePreference}
-        emailVerificationStatus={emailVerifyStatus}
-        onDismissEmailVerification={() => setEmailVerifyStatus(null)}
-      />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-xs text-zinc-500">Loading authentication...</div>}>
+        <AuthView
+          initialMode={authModeMap[publicLocation.route] ?? 'login'}
+          onNavigatePublic={navigatePublic}
+          onAuthenticated={handleAuthenticated}
+          themePreference={themePreference}
+          onChangeTheme={setThemePreference}
+          emailVerificationStatus={emailVerifyStatus}
+          onDismissEmailVerification={() => setEmailVerifyStatus(null)}
+        />
+      </Suspense>
     );
   }
 
@@ -1080,6 +1105,7 @@ function AppShell() {
             />
           )}
 
+          <Suspense fallback={<div className="min-h-[240px] flex items-center justify-center text-xs text-zinc-500">Loading view...</div>}>
           {activeTab === 'overview' && (
             <OverviewView
               metrics={metrics}
@@ -1230,6 +1256,7 @@ function AppShell() {
               }}
             />
           )}
+          </Suspense>
         </main>
 
         <MobileBottomNavbar

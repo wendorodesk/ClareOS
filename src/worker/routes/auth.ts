@@ -39,6 +39,11 @@ import { setNoncedHtmlSecurityHeaders } from '../security-headers';
 import { resolveCanonicalAppBaseUrl } from '../trusted-proxy';
 import { isEmailDeliveryConfigured, sendTransactionalEmail } from '../services/email';
 import {
+  isTurnstileConfigured,
+  verifyTurnstileToken,
+  verifyCloudflareAccessJwt,
+} from '../../integrations/cloudflare';
+import {
   ALL_PERMISSIONS,
   computeEffectivePermissions,
   DEFAULT_ROLE_PERMISSIONS,
@@ -3345,6 +3350,363 @@ authRoutes.patch('/api/organization', authMiddleware(), requireVerifiedEmail('se
   });
 
   return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Platform Security Config, Magic Link, Email OTP & Cloudflare Zero Trust Access
+// ---------------------------------------------------------------------------
+
+authRoutes.get('/api/auth/security-config', (c) => {
+  const ts = isTurnstileConfigured(c.env);
+  const emailReady = isEmailDeliveryConfigured(c.env);
+  return c.json({
+    turnstileEnabled: ts.enabled,
+    turnstileSiteKey: ts.siteKey,
+    cloudflareAccessEnabled: c.env.CF_ACCESS_ENABLED === 'true',
+    magicLinkEnabled: emailReady,
+    emailOtpEnabled: emailReady,
+  });
+});
+
+authRoutes.get('/api/auth/better/ok', (c) => {
+  return c.json({ ok: true, adapter: 'better-auth-d1' });
+});
+
+const magicLinkStartSchema = z.object({
+  email: z.string().email().max(254),
+  turnstileToken: z.string().max(4096).optional(),
+});
+
+authRoutes.post('/api/auth/magic-link/start', async (c) => {
+  const ip = getClientIp(c);
+  const limit = await checkRateLimit(c.env, `magic-link-start:${ip}`, 20, 300);
+  if (limit.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!limit.allowed) {
+    return c.json({ error: 'Too many magic link requests. Please wait and retry.' }, 429);
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = magicLinkStartSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Valid email address is required' }, 400);
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const tsResult = await verifyTurnstileToken(c.env, {
+    token: parsed.data.turnstileToken,
+    expectedAction: 'magic_link',
+    expectedHostname: getRpId(c),
+    remoteIp: ip,
+  });
+  if (!tsResult.verified) {
+    return c.json({ error: tsResult.reason || 'Turnstile verification failed' }, 403);
+  }
+
+  const user = await c.env.DB.prepare(`SELECT id, email FROM users WHERE lower(email) = ?`)
+    .bind(email)
+    .first<{ id: string; email: string }>();
+
+  if (user && isEmailDeliveryConfigured(c.env)) {
+    const rawToken = generateSecureToken(32);
+    const tokenHash = sha256Hex(rawToken);
+    const tokenId = generateUuid();
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    await c.env.DB.prepare(
+      `INSERT INTO auth_tokens (id, user_id, email, purpose, token_hash, otp_hash, attempts, max_attempts, expires_at, ip_address, created_at)
+       VALUES (?, ?, ?, 'magic_link', ?, NULL, 0, 1, ?, ?, ?)`
+    )
+      .bind(tokenId, user.id, email, tokenHash, expiresAt, ip, now)
+      .run();
+
+    const magicUrl = `${getBaseAppUrl(c)}/?magicToken=${encodeURIComponent(rawToken)}`;
+    try {
+      await sendTransactionalEmail(c.env, {
+        to: email,
+        subject: 'Your ClareOS sign-in link',
+        text: `Use this single-use sign-in link to access ClareOS (expires in 15 minutes):\n${magicUrl}\n`,
+        html: `<p>Use this single-use sign-in link to access ClareOS (expires in 15 minutes):</p><p><a href="${magicUrl.replace(/&/g, '&amp;')}">Sign in to ClareOS</a></p>`,
+      });
+    } catch {
+      await c.env.DB.prepare(`DELETE FROM auth_tokens WHERE id = ?`).bind(tokenId).run();
+    }
+  }
+
+  return c.json({ sent: true });
+});
+
+authRoutes.post('/api/auth/magic-link/verify', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = z.object({ token: z.string().min(16).max(512) }).safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Valid magic link token required' }, 400);
+  }
+
+  const now = new Date().toISOString();
+  const tokenHash = sha256Hex(parsed.data.token.trim());
+
+  const consumed = await c.env.DB.prepare(
+    `UPDATE auth_tokens
+     SET consumed_at = ?
+     WHERE token_hash = ? AND purpose = 'magic_link' AND consumed_at IS NULL AND expires_at > ?
+     RETURNING id, user_id, email`
+  )
+    .bind(now, tokenHash, now)
+    .first<{ id: string; user_id: string | null; email: string }>();
+
+  if (!consumed) {
+    return c.json({ error: 'Magic link is invalid, expired, or has already been used' }, 400);
+  }
+
+  const user = consumed.user_id
+    ? await c.env.DB.prepare(
+        `SELECT id, email, full_name, mfa_enabled, email_verified FROM users WHERE id = ?`
+      )
+        .bind(consumed.user_id)
+        .first<{ id: string; email: string; full_name: string; mfa_enabled: number; email_verified: number }>()
+    : await c.env.DB.prepare(
+        `SELECT id, email, full_name, mfa_enabled, email_verified FROM users WHERE lower(email) = ?`
+      )
+        .bind(consumed.email.toLowerCase())
+        .first<{ id: string; email: string; full_name: string; mfa_enabled: number; email_verified: number }>();
+
+  if (!user) {
+    return c.json({ error: 'User account not found' }, 400);
+  }
+
+  if (user.email_verified !== 1) {
+    await c.env.DB.prepare(`UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?`)
+      .bind(now, user.id)
+      .run();
+    user.email_verified = 1;
+  }
+
+  return completeSignIn(c, { user, authMethod: 'magic_link' });
+});
+
+const emailOtpSendSchema = z.object({
+  email: z.string().email().max(254),
+  turnstileToken: z.string().max(4096).optional(),
+});
+
+authRoutes.post('/api/auth/email-otp/send', async (c) => {
+  const ip = getClientIp(c);
+  const limit = await checkRateLimit(c.env, `email-otp-send:${ip}`, 20, 300);
+  if (limit.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!limit.allowed) {
+    return c.json({ error: 'Too many verification code requests. Please wait and retry.' }, 429);
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = emailOtpSendSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Valid email address is required' }, 400);
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const tsResult = await verifyTurnstileToken(c.env, {
+    token: parsed.data.turnstileToken,
+    expectedAction: 'email_otp',
+    expectedHostname: getRpId(c),
+    remoteIp: ip,
+  });
+  if (!tsResult.verified) {
+    return c.json({ error: tsResult.reason || 'Turnstile verification failed' }, 403);
+  }
+
+  const user = await c.env.DB.prepare(`SELECT id, email FROM users WHERE lower(email) = ?`)
+    .bind(email)
+    .first<{ id: string; email: string }>();
+
+  if (user && isEmailDeliveryConfigured(c.env)) {
+    const now = new Date().toISOString();
+    // Invalidate prior active OTP codes for this email so only the latest code is valid
+    await c.env.DB.prepare(
+      `UPDATE auth_tokens SET consumed_at = ? WHERE email = ? AND purpose = 'email_otp' AND consumed_at IS NULL`
+    )
+      .bind(now, email)
+      .run();
+
+    const rand = new Uint32Array(1);
+    crypto.getRandomValues(rand);
+    const code = String(rand[0] % 1_000_000).padStart(6, '0');
+
+    const tokenId = generateUuid();
+    const uniqueTokenHash = sha256Hex(`${generateUuid()}:${email}:${code}`);
+    const otpHash = sha256Hex(`${email}:${code}`);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+    await c.env.DB.prepare(
+      `INSERT INTO auth_tokens (id, user_id, email, purpose, token_hash, otp_hash, attempts, max_attempts, expires_at, ip_address, created_at)
+       VALUES (?, ?, ?, 'email_otp', ?, ?, 0, 5, ?, ?, ?)`
+    )
+      .bind(tokenId, user.id, email, uniqueTokenHash, otpHash, expiresAt, ip, now)
+      .run();
+
+    try {
+      await sendTransactionalEmail(c.env, {
+        to: email,
+        subject: 'Your ClareOS sign-in verification code',
+        text: `Your single-use ClareOS verification code is ${code}. It expires in 10 minutes.\n`,
+        html: `<p>Your single-use ClareOS verification code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
+      });
+    } catch {
+      await c.env.DB.prepare(`DELETE FROM auth_tokens WHERE id = ?`).bind(tokenId).run();
+    }
+  }
+
+  return c.json({ sent: true });
+});
+
+const emailOtpVerifySchema = z.object({
+  email: z.string().email().max(254),
+  code: z.string().regex(/^\d{6}$/, '6-digit verification code required'),
+});
+
+authRoutes.post('/api/auth/email-otp/verify', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = emailOtpVerifySchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Valid email and 6-digit verification code are required' }, 400);
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const code = parsed.data.code.trim();
+  const now = new Date().toISOString();
+
+  const tokenRow = await c.env.DB.prepare(
+    `SELECT id, user_id, otp_hash, attempts, max_attempts, expires_at
+     FROM auth_tokens
+     WHERE email = ? AND purpose = 'email_otp' AND consumed_at IS NULL AND expires_at > ?
+     ORDER BY created_at DESC
+     LIMIT 1`
+  )
+    .bind(email, now)
+    .first<{
+      id: string;
+      user_id: string | null;
+      otp_hash: string | null;
+      attempts: number;
+      max_attempts: number;
+      expires_at: string;
+    }>();
+
+  if (!tokenRow) {
+    return c.json({ error: 'Invalid or expired verification code' }, 401);
+  }
+
+  if (tokenRow.attempts >= tokenRow.max_attempts) {
+    return c.json({ error: 'Too many invalid OTP attempts. Please request a new code.' }, 429);
+  }
+
+  const expectedHash = sha256Hex(`${email}:${code}`);
+  if (!tokenRow.otp_hash || tokenRow.otp_hash !== expectedHash) {
+    await c.env.DB.prepare(`UPDATE auth_tokens SET attempts = attempts + 1 WHERE id = ?`)
+      .bind(tokenRow.id)
+      .run();
+    return c.json({ error: 'Invalid verification code' }, 401);
+  }
+
+  const consumed = await c.env.DB.prepare(
+    `UPDATE auth_tokens
+     SET consumed_at = ?
+     WHERE id = ? AND consumed_at IS NULL AND attempts < max_attempts AND expires_at > ?
+     RETURNING id, user_id`
+  )
+    .bind(now, tokenRow.id, now)
+    .first<{ id: string; user_id: string | null }>();
+
+  if (!consumed) {
+    return c.json({ error: 'Verification code could not be consumed' }, 401);
+  }
+
+  const user = consumed.user_id
+    ? await c.env.DB.prepare(
+        `SELECT id, email, full_name, mfa_enabled, email_verified FROM users WHERE id = ?`
+      )
+        .bind(consumed.user_id)
+        .first<{ id: string; email: string; full_name: string; mfa_enabled: number; email_verified: number }>()
+    : await c.env.DB.prepare(
+        `SELECT id, email, full_name, mfa_enabled, email_verified FROM users WHERE lower(email) = ?`
+      )
+        .bind(email)
+        .first<{ id: string; email: string; full_name: string; mfa_enabled: number; email_verified: number }>();
+
+  if (!user) {
+    return c.json({ error: 'User account not found' }, 401);
+  }
+
+  if (user.email_verified !== 1) {
+    await c.env.DB.prepare(`UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?`)
+      .bind(now, user.id)
+      .run();
+    user.email_verified = 1;
+  }
+
+  return completeSignIn(c, { user, authMethod: 'email_otp' });
+});
+
+async function verifyIncomingAccessAssertion(
+  c: Context<{ Bindings: WorkerEnv; Variables: AppVariables }>
+) {
+  const jwt = c.req.header('Cf-Access-Jwt-Assertion') || c.req.header('cf-access-jwt-assertion');
+  if (!jwt) {
+    return null;
+  }
+  if (c.env.CF_ACCESS_ENABLED !== 'true') {
+    return null;
+  }
+  const teamDomain = c.env.CF_ACCESS_TEAM_DOMAIN?.trim();
+  const audienceTag = c.env.CF_ACCESS_AUD?.trim();
+  if (!teamDomain || !audienceTag) {
+    return null;
+  }
+
+  try {
+    return await verifyCloudflareAccessJwt(jwt, {
+      teamDomain,
+      audienceTag,
+      env: c.env,
+    });
+  } catch {
+    return null;
+  }
+}
+
+authRoutes.get('/api/auth/access/status', async (c) => {
+  const claims = await verifyIncomingAccessAssertion(c);
+  if (!claims || !claims.email) {
+    return c.json({ error: 'Valid Cloudflare Access JWT assertion required' }, 401);
+  }
+  return c.json({
+    authenticated: true,
+    email: claims.email,
+    sub: claims.sub,
+  });
+});
+
+authRoutes.post('/api/auth/access/login', async (c) => {
+  const claims = await verifyIncomingAccessAssertion(c);
+  if (!claims || !claims.email) {
+    return c.json({ error: 'Valid Cloudflare Access JWT assertion required' }, 401);
+  }
+
+  const user = await c.env.DB.prepare(
+    `SELECT id, email, full_name, mfa_enabled, email_verified FROM users WHERE lower(email) = ?`
+  )
+    .bind(claims.email.toLowerCase())
+    .first<{ id: string; email: string; full_name: string; mfa_enabled: number; email_verified: number }>();
+
+  if (!user) {
+    return c.json({ error: 'No ClareOS user account matches Cloudflare Access identity' }, 401);
+  }
+
+  return completeSignIn(c, { user, authMethod: 'cloudflare_access' });
 });
 
 export { authRoutes };

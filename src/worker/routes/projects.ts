@@ -22,6 +22,12 @@ import {
   saveProjectBinding,
   validateProjectSource,
 } from '../services/projects';
+import {
+  generateWranglerToml,
+  type WranglerBindingRow,
+  type WranglerConfigRow,
+  type WranglerProjectInput,
+} from '../services/wrangler-config';
 import { hasPermission, type AppVariables, type WorkerEnv } from '../types';
 
 const projectRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
@@ -191,7 +197,8 @@ projectRoutes.post('/api/projects', authMiddleware(), requireVerifiedEmail('sens
     details: { name: parsed.data.name, slug },
   });
 
-  return c.json({ id: projectId, slug, name: parsed.data.name.trim(), mainModule }, 201);
+  const projectSummary = { id: projectId, slug, name: parsed.data.name.trim(), mainModule };
+  return c.json({ ...projectSummary, project: projectSummary }, 201);
 });
 
 projectRoutes.get('/api/projects/:id', authMiddleware(), requirePermission('projects.read'), async (c) => {
@@ -703,6 +710,55 @@ projectRoutes.delete('/api/projects/:id/bindings/:bindingId', authMiddleware(), 
     .run();
 
   return c.json({ success: true });
+});
+
+projectRoutes.get('/api/projects/:id/wrangler-toml', authMiddleware(), requirePermission('projects.read'), async (c) => {
+  const auth = c.get('auth');
+  const projectId = c.req.param('id') || '';
+  const environmentName = (c.req.query('environment') || 'production').trim() || 'production';
+  const scriptName = (c.req.query('scriptName') || '').trim() || undefined;
+  const accountId = (c.req.query('accountId') || '').trim() || undefined;
+
+  const project = await c.env.DB.prepare(
+    `SELECT id, name, slug, main_module, compatibility_date, compatibility_flags_json, observability_enabled
+     FROM worker_projects WHERE id = ? AND organization_id = ?`
+  )
+    .bind(projectId, auth.organizationId)
+    .first<WranglerProjectInput>();
+
+  if (!project) {
+    return c.json({ error: 'Project not found' }, 404);
+  }
+
+  const [bindingsRes, configRow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, environment_name, cloudflare_account_id, binding_type, binding_name,
+              CASE WHEN binding_type = 'secret_text' THEN NULL ELSE plain_value END AS plain_value,
+              resource_id, metadata_json
+       FROM worker_bindings
+       WHERE project_id = ? AND organization_id = ?`
+    )
+      .bind(projectId, auth.organizationId)
+      .all<WranglerBindingRow>(),
+    c.env.DB.prepare(
+      `SELECT compatibility_date, compatibility_flags_json, observability_enabled, routes_json, custom_domains_json
+       FROM worker_configurations
+       WHERE project_id = ? AND organization_id = ? AND environment_name = ?`
+    )
+      .bind(projectId, auth.organizationId, environmentName)
+      .first<WranglerConfigRow>(),
+  ]);
+
+  const wranglerToml = generateWranglerToml({
+    project,
+    environmentName,
+    scriptName,
+    cloudflareAccountId: accountId,
+    config: configRow,
+    bindings: bindingsRes.results,
+  });
+
+  return c.json({ wranglerToml, environmentName });
 });
 
 export { projectRoutes };

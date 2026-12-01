@@ -1,5 +1,19 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import {
+  CloudflareApiException,
+  bulkDeleteKvKeys,
+  bulkPutKvPairs,
+  exportD1SchemaAndData,
+  getKvNamespaceStats,
+  getQueueDetails,
+  getR2BucketCors,
+  getR2BucketLifecycle,
+  getR2BucketMetrics,
+  listDurableObjectNamespaces,
+  updateR2BucketCors,
+  updateR2BucketLifecycle,
+} from '../../integrations/cloudflare';
 import { CloudflareApiClient } from '../cloudflare-api';
 import { redactSecrets } from '../crypto';
 import {
@@ -811,6 +825,209 @@ resourceRoutes.get('/api/resources/:accountId/zones/:zoneId/routes', authMiddlew
     return c.json({ routes });
   } catch (err) {
     return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to list zone routes') }, 400);
+  }
+});
+
+// --- Extended D1, KV, R2, Queues & Durable Objects Operations ---
+
+resourceRoutes.get('/api/resources/:accountId/d1/:databaseId/export', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, databaseId } = c.req.param();
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const exported = await exportD1SchemaAndData(c.env, token, account.cf_account_id, databaseId, 'sql');
+    return c.json(exported);
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to export D1 database') }, status as 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/kv/:namespaceId/stats', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, namespaceId } = c.req.param();
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const stats = await getKvNamespaceStats(c.env, token, account.cf_account_id, namespaceId);
+    return c.json({ stats });
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to get KV namespace stats') }, status as 400);
+  }
+});
+
+resourceRoutes.put('/api/resources/:accountId/kv/:namespaceId/bulk', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('resources.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, namespaceId } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      entries: z
+        .array(
+          z.object({
+            key: z.string().min(1).max(512),
+            value: z.string().max(1024 * 1024),
+            expiration_ttl: z.number().int().min(60).optional(),
+            metadata: z.record(z.string(), z.unknown()).optional(),
+          })
+        )
+        .min(1)
+        .max(1000),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid bulk KV payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const res = await bulkPutKvPairs(c.env, token, account.cf_account_id, namespaceId, parsed.data.entries);
+    return c.json(res);
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed bulk KV write') }, status as 400);
+  }
+});
+
+resourceRoutes.post('/api/resources/:accountId/kv/:namespaceId/bulk-delete', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('resources.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, namespaceId } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      confirm: z.literal(true),
+      keys: z.array(z.string().min(1).max(512)).min(1).max(1000),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Confirmation { confirm: true } and keys are required for bulk KV deletion', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const res = await bulkDeleteKvKeys(c.env, token, account.cf_account_id, namespaceId, parsed.data.keys);
+    return c.json(res);
+  } catch (err) {
+    const status = err instanceof CloudflareApiException && err.status >= 400 && err.status < 500 ? err.status : 400;
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed bulk KV delete') }, status as 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/r2/:bucketName/metrics', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, bucketName } = c.req.param();
+  try {
+    const cleanBucket = validateR2BucketName(bucketName);
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const metrics = await getR2BucketMetrics(c.env, token, account.cf_account_id, cleanBucket);
+    return c.json({ metrics });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to fetch R2 metrics') }, 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/r2/:bucketName/cors', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, bucketName } = c.req.param();
+  try {
+    const cleanBucket = validateR2BucketName(bucketName);
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const cors = await getR2BucketCors(c.env, token, account.cf_account_id, cleanBucket);
+    return c.json({ cors });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to fetch R2 CORS policy') }, 400);
+  }
+});
+
+resourceRoutes.put('/api/resources/:accountId/r2/:bucketName/cors', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('resources.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, bucketName } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z
+    .object({
+      rules: z.array(
+        z.object({
+          id: z.string().optional(),
+          allowed: z.object({
+            methods: z.array(z.enum(['GET', 'PUT', 'POST', 'DELETE', 'HEAD'])).min(1),
+            origins: z.array(z.string().min(1)).min(1),
+            headers: z.array(z.string()).optional(),
+          }),
+          exposeHeaders: z.array(z.string()).optional(),
+          maxAgeSeconds: z.number().int().min(0).optional(),
+        })
+      ),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid R2 CORS rules payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const cleanBucket = validateR2BucketName(bucketName);
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const cors = await updateR2BucketCors(c.env, token, account.cf_account_id, cleanBucket, parsed.data.rules);
+    return c.json({ cors });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to update R2 CORS policy') }, 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/r2/:bucketName/lifecycle', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, bucketName } = c.req.param();
+  try {
+    const cleanBucket = validateR2BucketName(bucketName);
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const lifecycle = await getR2BucketLifecycle(c.env, token, account.cf_account_id, cleanBucket);
+    return c.json({ lifecycle });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to fetch R2 lifecycle policy') }, 400);
+  }
+});
+
+resourceRoutes.put('/api/resources/:accountId/r2/:bucketName/lifecycle', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('resources.write'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, bucketName } = c.req.param();
+  const body = await c.req.json().catch(() => null);
+  const parsed = z.object({ rules: z.array(z.unknown()) }).safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid R2 lifecycle payload', issues: parsed.error.flatten() }, 400);
+  }
+  try {
+    const cleanBucket = validateR2BucketName(bucketName);
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const lifecycle = await updateR2BucketLifecycle(c.env, token, account.cf_account_id, cleanBucket, parsed.data.rules);
+    return c.json({ lifecycle });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to update R2 lifecycle policy') }, 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/queues/:queueId', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const { accountId, queueId } = c.req.param();
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const details = await getQueueDetails(c.env, token, account.cf_account_id, queueId);
+    return c.json(details);
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to fetch Queue details') }, 400);
+  }
+});
+
+resourceRoutes.get('/api/resources/:accountId/durable-objects', authMiddleware(), requirePermission('resources.read'), async (c) => {
+  const auth = c.get('auth');
+  const accountId = c.req.param('accountId') || '';
+  try {
+    const { account, token } = await loadAccountAndClient(c.env, auth.organizationId, accountId);
+    const namespaces = await listDurableObjectNamespaces(c.env, token, account.cf_account_id);
+    return c.json({ namespaces });
+  } catch (err) {
+    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to list Durable Object namespaces') }, 400);
   }
 });
 

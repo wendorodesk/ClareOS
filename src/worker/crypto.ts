@@ -154,6 +154,7 @@ export interface EncryptionKeyValidationResult {
 
 const KNOWN_WEAK_KEY_PATTERNS = [
   /^(changeme|replace-me|default|secret|password|test-key|dummy|placeholder)/i,
+  /(?:^|[-_])(changeme|replace-me|placeholder|passphrase|super-weak|weak|test-key|dummy)(?:$|[-_])/i,
   /^0+$/,
   /^f+$/i,
   /^a+$/i,
@@ -161,6 +162,8 @@ const KNOWN_WEAK_KEY_PATTERNS = [
 
 function decodeStrictBase64Any(raw: string): Uint8Array | null {
   if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw)) return null;
+  // Hyphenated lowercase slugs (e.g. "my-readable-passphrase-words") are not random base64url keys
+  if (/^[a-z0-9]+(?:-[a-z0-9]+){2,}$/.test(raw)) return null;
   const standard = raw.replace(/-/g, '+').replace(/_/g, '/');
   const padLen = (4 - (standard.length % 4)) % 4;
   const padded = standard.endsWith('=') ? standard : standard + '='.repeat(padLen);

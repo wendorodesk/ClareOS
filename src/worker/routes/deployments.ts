@@ -25,6 +25,14 @@ import {
   retryDeploymentJob,
   runDeploymentPreflight,
 } from '../services/deployment-engine';
+import {
+  buildProvisioningPlan,
+  detectProjectDependencies,
+  loadProjectFilesForAnalysis,
+  provisionMissingResources,
+  verifyDeploymentEndpointHealth,
+  type WranglerBindingRow,
+} from '../services/wrangler-config';
 import { hasPermission, type AppVariables, type WorkerEnv } from '../types';
 
 const deploymentRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
@@ -816,5 +824,184 @@ deploymentRoutes.post('/api/projects/:id/rollback', authMiddleware(), requireVer
     return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Rollback failed') }, 400);
   }
 });
+
+const guidedTargetSchema = z.object({
+  cloudflareAccountId: z.string().uuid(),
+  targetScriptName: z
+    .string()
+    .min(1)
+    .max(63)
+    .regex(/^[a-z0-9-]+$/, 'Script name must be lowercase alphanumeric and hyphens')
+    .optional(),
+});
+
+const deploymentPreviewSchema = z.object({
+  projectId: z.string().uuid(),
+  environmentName: z.string().min(1).max(60).optional().default('production'),
+  targets: z.array(guidedTargetSchema).min(1).max(200),
+});
+
+const deploymentProvisionSchema = z.object({
+  projectId: z.string().uuid(),
+  environmentName: z.string().min(1).max(60).optional().default('production'),
+  confirm: z.literal(true),
+  targets: z.array(guidedTargetSchema).min(1).max(200),
+});
+
+deploymentRoutes.post('/api/deployments/preview', authMiddleware(), requirePermission('workers.read'), async (c) => {
+  const auth = c.get('auth');
+  const body = await c.req.json().catch(() => null);
+  const parsed = deploymentPreviewSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid deployment preview request', issues: parsed.error.flatten() }, 400);
+  }
+
+  const { projectId, environmentName, targets } = parsed.data;
+  const project = await c.env.DB.prepare(
+    `SELECT id FROM worker_projects WHERE id = ? AND organization_id = ?`
+  )
+    .bind(projectId, auth.organizationId)
+    .first<{ id: string }>();
+
+  if (!project) {
+    return c.json({ error: 'Worker project not found' }, 404);
+  }
+
+  const [files, bindingsRes] = await Promise.all([
+    loadProjectFilesForAnalysis(c.env, auth.organizationId, projectId),
+    c.env.DB.prepare(
+      `SELECT id, environment_name, cloudflare_account_id, binding_type, binding_name, plain_value, resource_id, metadata_json
+       FROM worker_bindings WHERE project_id = ? AND organization_id = ?`
+    )
+      .bind(projectId, auth.organizationId)
+      .all<WranglerBindingRow>(),
+  ]);
+
+  const dependencies = detectProjectDependencies(files, bindingsRes.results, environmentName);
+
+  try {
+    const plans = await Promise.all(
+      targets.map(async (target) => {
+        const { plan } = await buildProvisioningPlan(c.env, {
+          organizationId: auth.organizationId,
+          cloudflareAccountId: target.cloudflareAccountId,
+          projectId,
+          environmentName,
+          targetScriptName: target.targetScriptName,
+          userId: auth.userId,
+          recordRun: false,
+        });
+        return plan;
+      })
+    );
+
+    const totalMissingResources = plans.reduce((sum, p) => sum + p.missingCount, 0);
+    const readyToDeploy =
+      totalMissingResources === 0 && plans.every((p) => p.missingPermissions.length === 0);
+
+    return c.json({
+      projectId,
+      environmentName,
+      dependencies,
+      plans,
+      summary: {
+        totalMissingResources,
+        readyToDeploy,
+      },
+    });
+  } catch (err) {
+    return c.json(
+      { error: redactSecrets(err instanceof Error ? err.message : 'Failed to preview deployment') },
+      400
+    );
+  }
+});
+
+deploymentRoutes.post(
+  '/api/deployments/provision',
+  authMiddleware(),
+  requireVerifiedEmail('sensitive'),
+  requirePermission('workers.deploy'),
+  async (c) => {
+    const auth = c.get('auth');
+    const body = await c.req.json().catch(() => null);
+    const parsed = deploymentProvisionSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Provisioning requires confirm: true and valid targets', issues: parsed.error.flatten() },
+        400
+      );
+    }
+
+    const { projectId, environmentName, targets } = parsed.data;
+    const project = await c.env.DB.prepare(
+      `SELECT id FROM worker_projects WHERE id = ? AND organization_id = ?`
+    )
+      .bind(projectId, auth.organizationId)
+      .first<{ id: string }>();
+
+    if (!project) {
+      return c.json({ error: 'Worker project not found' }, 404);
+    }
+
+    try {
+      const results = await Promise.all(
+        targets.map((target) =>
+          provisionMissingResources(c.env, {
+            organizationId: auth.organizationId,
+            userId: auth.userId,
+            cloudflareAccountId: target.cloudflareAccountId,
+            projectId,
+            environmentName,
+            targetScriptName: target.targetScriptName,
+            ipAddress: getClientIp(c),
+          })
+        )
+      );
+
+      return c.json({ results });
+    } catch (err) {
+      return c.json(
+        { error: redactSecrets(err instanceof Error ? err.message : 'Failed to provision resources') },
+        400
+      );
+    }
+  }
+);
+
+deploymentRoutes.post(
+  '/api/deployments/:id/verify-health',
+  authMiddleware(),
+  requirePermission('workers.read'),
+  async (c) => {
+    const auth = c.get('auth');
+    const deploymentId = c.req.param('id') || '';
+    const body = (await c.req.json().catch(() => null)) as { url?: string } | null;
+
+    const row = await c.env.DB.prepare(
+      `SELECT id, workers_dev_url FROM deployments WHERE id = ? AND organization_id = ?`
+    )
+      .bind(deploymentId, auth.organizationId)
+      .first<{ id: string; workers_dev_url: string | null }>();
+
+    if (!row) {
+      return c.json({ error: 'Deployment not found' }, 404);
+    }
+
+    const endpointUrl = (typeof body?.url === 'string' && body.url.trim()) || row.workers_dev_url || '';
+    if (!endpointUrl) {
+      return c.json({ error: 'Deployment has no endpoint URL to verify' }, 400);
+    }
+
+    const result = await verifyDeploymentEndpointHealth(c.env, endpointUrl);
+    return c.json({
+      reachable: result.ok,
+      statusCode: result.status,
+      latencyMs: result.latencyMs,
+      checkedUrl: result.checkedUrl,
+      error: result.error,
+    });
+  }
+);
 
 export { deploymentRoutes };

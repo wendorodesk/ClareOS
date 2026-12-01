@@ -1,9 +1,11 @@
 import type React from 'react';
+import { Suspense, lazy } from 'react';
 import { Play, Sparkles, Table2, X } from 'lucide-react';
-import { CodeEditor } from '../CodeEditor';
 import { Button } from '../ui/Button';
 import { SectionCard } from '../ui/Card';
 import { Input } from '../ui/FormControls';
+
+const CodeEditor = lazy(() => import('../CodeEditor').then((m) => ({ default: m.CodeEditor })));
 
 interface D1ConsolePanelProps {
   database: { uuid: string; name: string };
@@ -112,13 +114,15 @@ export function D1ConsolePanel({
             </div>
           )}
 
-          <CodeEditor
-            value={sql}
-            onChange={onSqlChange}
-            language="sql"
-            minHeight="160px"
-            onSaveShortcut={() => onRunQuery()}
-          />
+          <Suspense fallback={<div className="p-4 text-xs text-zinc-500">Loading SQL editor...</div>}>
+            <CodeEditor
+              value={sql}
+              onChange={onSqlChange}
+              language="sql"
+              minHeight="160px"
+              onSaveShortcut={() => onRunQuery()}
+            />
+          </Suspense>
 
           {results && (
             <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs overflow-x-auto">

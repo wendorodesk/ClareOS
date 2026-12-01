@@ -218,6 +218,12 @@ export class CloudflareApiClient {
     try {
       const acctRes = await this.request<CfAccountDetails>(`/accounts/${encodeURIComponent(accountId)}`, token);
       account = acctRes.data.result;
+      if (!account?.id || account.id.toLowerCase() !== accountId.trim().toLowerCase()) {
+        throw new CloudflareApiException(
+          `Cloudflare account mismatch: expected ${accountId}, got ${account?.id || 'unknown'}.`,
+          409
+        );
+      }
       permissions.push('account:read');
     } catch (err) {
       if (err instanceof CloudflareApiException && err.cfCode === 9109) {
