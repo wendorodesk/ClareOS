@@ -303,6 +303,12 @@ export interface WorkerEnv {
   INCIDENT_RETENTION_HOLD?: string;
   fetchImpl?: typeof fetch;
   dnsLookup?: (hostname: string) => Promise<Array<{ address: string; family?: number }>>;
+  tailWebSocketImpl?: (url: string, protocols?: string | string[]) => {
+    readyState: number;
+    addEventListener(type: string, listener: (event: unknown) => void): void;
+    removeEventListener?(type: string, listener: (event: unknown) => void): void;
+    close(code?: number, reason?: string): void;
+  };
 }
 
 export interface AuthContext {

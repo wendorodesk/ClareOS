@@ -595,15 +595,30 @@ export interface WorkerAnalyticsResponse {
   graphqlError: string | null;
 }
 
+export interface TailFilterOptions {
+  status?: 'all' | 'ok' | 'error';
+  search?: string;
+}
+
 export interface WorkerTailSession {
   id: string;
   cloudflare_account_id: string;
   account_name: string;
+  cf_account_id?: string;
+  project_id?: string | null;
   script_name: string;
   cf_tail_id: string;
   tail_url: string;
+  stream_path?: string;
+  stream_mode?: string;
+  max_duration_seconds?: number;
+  filters?: TailFilterOptions;
   expires_at: string;
   status: 'active' | 'closed' | 'expired';
+  events_streamed?: number;
+  last_activity_at?: string | null;
+  closed_at?: string | null;
+  last_error?: string | null;
   created_at: string;
 }
 
@@ -740,7 +755,7 @@ export interface ProxyLogEntry {
 export interface WorkspaceNotification {
   id: string;
   severity: 'error' | 'warning' | 'info';
-  category: 'deployment' | 'account' | 'proxy' | 'canary' | 'alert';
+  category: 'deployment' | 'account' | 'proxy' | 'canary' | 'alert' | 'incident';
   title: string;
   message: string;
   targetTab: string;
@@ -1795,6 +1810,170 @@ export interface SiteAppCandidateUrl {
   mappingId?: string | null;
 }
 
+export type MonitoringState =
+  | 'not_configured'
+  | 'not_yet_checked'
+  | 'healthy'
+  | 'degraded'
+  | 'failed'
+  | 'unavailable';
+
+export type IncidentSeverity = 'critical' | 'warning' | 'info';
+export type IncidentStatus = 'open' | 'acknowledged' | 'investigating' | 'resolved';
+
+export interface ApplicationMonitoringConfigRecord {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  projectName?: string;
+  projectSlug?: string;
+  enabled: boolean;
+  intervalSeconds: number;
+  targetUrl: string | null;
+  sourceType: 'custom_domain' | 'workers_dev' | 'proxy' | 'route' | 'manual';
+  expectedStatusMin: number;
+  expectedStatusMax: number;
+  expectedBodySubstring: string | null;
+  latencyDegradedMs: number;
+  failureThreshold: number;
+  recoveryThreshold: number;
+  notifyOnFailure: boolean;
+  notifyOnRecovery: boolean;
+  notifyEmail: string | null;
+  currentState: MonitoringState;
+  consecutiveFailures: number;
+  consecutiveSuccesses: number;
+  lastCheckAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastRecoveredAt: string | null;
+  lastHttpStatus: number | null;
+  lastLatencyMs: number | null;
+  lastTlsStatus: string | null;
+  lastTlsExpiresAt: string | null;
+  lastDnsStatus: string | null;
+  lastError: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface MonitoringIncidentEventRecord {
+  id: string;
+  incidentId: string;
+  eventType:
+    | 'opened'
+    | 'failure_recorded'
+    | 'degraded_recorded'
+    | 'recovered'
+    | 'status_changed'
+    | 'notification_sent'
+    | 'notification_failed'
+    | 'note_added'
+    | 'ai_explanation_generated';
+  message: string;
+  metadata: Record<string, unknown>;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  createdAt: string;
+}
+
+export interface MonitoringIncidentRecord {
+  id: string;
+  organizationId: string;
+  projectId: string | null;
+  projectName: string | null;
+  projectSlug: string | null;
+  fingerprint: string;
+  title: string;
+  summary: string;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  triggerSource: 'health_monitor' | 'deployment' | 'proxy' | 'canary' | 'manual';
+  targetUrl: string | null;
+  relatedDeploymentId: string | null;
+  relatedAccountId: string | null;
+  failureCount: number;
+  consecutiveFailures: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolutionNote: string | null;
+  notificationStatus: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnifiedMonitoringLogEntry {
+  id: string;
+  timestamp: string;
+  source: 'deployment' | 'build' | 'proxy' | 'health_check' | 'incident' | 'audit';
+  severity: 'info' | 'warning' | 'error' | 'success';
+  projectId: string | null;
+  projectName: string | null;
+  scriptName: string | null;
+  title: string;
+  message: string;
+  actor: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface ErrorDoctorDiagnosis {
+  subjectType: 'incident' | 'application';
+  subjectId: string;
+  projectId: string | null;
+  projectName: string | null;
+  generatedAt: string;
+  overallStatus: MonitoringState | 'unknown';
+  headline: string;
+  plainLanguageSummary: string;
+  evidence: Array<{
+    id: string;
+    timestamp: string;
+    source: string;
+    severity: 'info' | 'warning' | 'error';
+    fact: string;
+    detail?: string;
+  }>;
+  hypotheses: Array<{
+    confidence: 'high' | 'medium' | 'low';
+    title: string;
+    reasoning: string;
+    supportingEvidence: string[];
+  }>;
+  systemChecks: Array<{
+    key: string;
+    label: string;
+    status: 'ok' | 'warning' | 'error' | 'unavailable';
+    detail: string;
+  }>;
+  recommendedActions: Array<{
+    title: string;
+    instruction: string;
+    targetTab: 'sites_apps' | 'projects' | 'deployments' | 'domains' | 'monitoring' | 'accounts' | 'security_center';
+  }>;
+  auditIncluded: boolean;
+  securityIncluded: boolean;
+  advisoryNotice: string;
+}
+
+export interface IncidentAiExplanationResult {
+  available: boolean;
+  advisoryOnly: true;
+  model: string | null;
+  reason?: string;
+  explanation?: {
+    summary: string;
+    likelyCauses: string[];
+    nextInvestigationSteps: string[];
+    cautions: string[];
+  };
+  generatedAt: string;
+}
+
 export interface SiteAppHealthCheckRecord {
   id: string;
   projectId: string;
@@ -1808,6 +1987,11 @@ export interface SiteAppHealthCheckRecord {
   routeStatus: string | null;
   errorMessage: string | null;
   diagnostics: Record<string, unknown>;
+  isScheduled?: boolean;
+  degradedReason?: string | null;
+  tlsExpiresAt?: string | null;
+  tlsIssuer?: string | null;
+  responseBytesRead?: number | null;
   checkedBy: string | null;
   checkedAt: string;
 }
@@ -1815,6 +1999,7 @@ export interface SiteAppHealthCheckRecord {
 export interface SiteAppHealthSummary {
   projectId: string;
   status: WebsiteHealthStatus;
+  monitoringState?: MonitoringState;
   statusLabel: string;
   statusExplanation: string;
   latestCheck: SiteAppHealthCheckRecord | null;
@@ -1822,6 +2007,8 @@ export interface SiteAppHealthSummary {
   recentFailures: SiteAppHealthCheckRecord[];
   history: SiteAppHealthCheckRecord[];
   candidateUrls: SiteAppCandidateUrl[];
+  monitoringConfig?: ApplicationMonitoringConfigRecord | null;
+  activeIncident?: MonitoringIncidentRecord | null;
 }
 
 export interface SiteAppOnboardingStep {
@@ -1966,18 +2153,32 @@ export interface SiteAppSummary {
   };
   health: {
     status: WebsiteHealthStatus;
+    monitoringState?: MonitoringState;
     statusLabel: string;
     targetUrl: string | null;
     httpStatus: number | null;
     responseTimeMs: number | null;
     sslStatus: string | null;
+    tlsExpiresAt?: string | null;
+    degradedReason?: string | null;
     dnsStatus: string | null;
     routeStatus: string | null;
     lastCheckedAt: string | null;
     lastSuccessfulAt: string | null;
     recentFailureCount: number;
     errorMessage: string | null;
+    monitoringEnabled?: boolean;
+    monitoringIntervalSeconds?: number | null;
+    consecutiveFailures?: number;
   };
+  activeIncident?: {
+    id: string;
+    title: string;
+    severity: IncidentSeverity;
+    status: IncidentStatus;
+    failureCount: number;
+    lastSeenAt: string;
+  } | null;
   readinessSummary: {
     overallStatus: ReadinessStatus;
     readyCount: number;

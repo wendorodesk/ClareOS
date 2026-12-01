@@ -12,6 +12,7 @@ interface NotificationDrawerProps {
   onDismiss: (id: string) => void;
   onClearAll: () => void;
   onInspect: (tab: NavTab) => void;
+  onInspectNotification?: (item: WorkspaceNotification) => void;
 }
 
 export function NotificationDrawer({
@@ -23,6 +24,7 @@ export function NotificationDrawer({
   onDismiss,
   onClearAll,
   onInspect,
+  onInspectNotification,
 }: NotificationDrawerProps) {
   if (!open) return null;
 
@@ -108,7 +110,11 @@ export function NotificationDrawer({
                   <button
                     type="button"
                     onClick={() => {
-                      onInspect(item.targetTab as NavTab);
+                      if (onInspectNotification) {
+                        onInspectNotification(item);
+                      } else {
+                        onInspect(item.targetTab as NavTab);
+                      }
                       onClose();
                     }}
                     className="text-orange-600 dark:text-orange-400 font-medium hover:underline"

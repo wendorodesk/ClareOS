@@ -9,6 +9,10 @@ import {
   requireVerifiedEmail,
 } from '../security';
 import {
+  diagnoseApplication,
+  upsertApplicationMonitoringConfig,
+} from '../services/monitoring-incidents-service';
+import {
   connectInventoryWorkerAsProject,
   deleteOnboardingState,
   evaluateApplicationReadiness,
@@ -59,6 +63,22 @@ const connectWorkerSchema = z.object({
 const runHealthCheckSchema = z.object({
   targetUrl: z.string().max(500).nullable().optional(),
   sourceType: z.enum(['custom_domain', 'workers_dev', 'proxy', 'route', 'manual']).nullable().optional(),
+});
+
+const appMonitorUpdateSchema = z.object({
+  enabled: z.boolean(),
+  intervalSeconds: z.number().int().min(60).max(86400).default(300),
+  targetUrl: z.string().max(500).nullable().optional(),
+  sourceType: z.enum(['custom_domain', 'workers_dev', 'proxy', 'route', 'manual']).optional(),
+  expectedStatusMin: z.number().int().min(100).max(599).optional().default(200),
+  expectedStatusMax: z.number().int().min(100).max(599).optional().default(399),
+  expectedBodySubstring: z.string().max(240).nullable().optional(),
+  latencyDegradedMs: z.number().int().min(100).max(30000).optional().default(2500),
+  failureThreshold: z.number().int().min(1).max(10).optional().default(2),
+  recoveryThreshold: z.number().int().min(1).max(5).optional().default(1),
+  notifyOnFailure: z.boolean().optional().default(true),
+  notifyOnRecovery: z.boolean().optional().default(true),
+  notifyEmail: z.string().max(240).nullable().optional(),
 });
 
 function statusForServiceError(msg: string): 404 | 400 {
@@ -273,6 +293,52 @@ sitesAppsRoutes.post(
     } catch (err) {
       const msg = redactSecrets(err instanceof Error ? err.message : 'Website health check failed');
       return c.json({ error: msg, translated: translateTechnicalError(msg) }, statusForServiceError(msg));
+    }
+  }
+);
+
+sitesAppsRoutes.put(
+  '/api/sites-apps/:projectId/monitoring',
+  authMiddleware(),
+  requireVerifiedEmail('sensitive'),
+  requirePermission('monitoring.write'),
+  async (c) => {
+    const auth = c.get('auth');
+    const projectId = c.req.param('projectId') || '';
+    const body = await c.req.json().catch(() => null);
+    const parsed = appMonitorUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid monitoring configuration', issues: parsed.error.flatten() }, 400);
+    }
+    try {
+      const config = await upsertApplicationMonitoringConfig(c.env, {
+        organizationId: auth.organizationId,
+        projectId,
+        actorUserId: auth.userId,
+        ipAddress: getClientIp(c),
+        ...parsed.data,
+      });
+      return c.json({ config });
+    } catch (err) {
+      const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to update application monitor');
+      return c.json({ error: msg }, statusForServiceError(msg));
+    }
+  }
+);
+
+sitesAppsRoutes.get(
+  '/api/sites-apps/:projectId/diagnose',
+  authMiddleware(),
+  requirePermission('monitoring.read'),
+  async (c) => {
+    const auth = c.get('auth');
+    const projectId = c.req.param('projectId') || '';
+    try {
+      const diagnosis = await diagnoseApplication(c.env, auth, projectId);
+      return c.json({ diagnosis });
+    } catch (err) {
+      const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to diagnose application');
+      return c.json({ error: msg }, statusForServiceError(msg));
     }
   }
 );

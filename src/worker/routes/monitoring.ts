@@ -1,8 +1,47 @@
 import { Hono } from 'hono';
-import { authMiddleware, requirePermission } from '../security';
+import { z } from 'zod';
+import { redactSecrets } from '../crypto';
+import { authMiddleware, checkRateLimit, getClientIp, requirePermission, requireVerifiedEmail } from '../security';
+import {
+  addIncidentNote,
+  diagnoseIncident,
+  explainIncidentWithAi,
+  getIncidentDetails,
+  listApplicationMonitoringConfigs,
+  listIncidents,
+  queryUnifiedMonitoringLogs,
+  runScheduledApplicationHealthChecks,
+  transitionIncidentStatus,
+  upsertApplicationMonitoringConfig,
+} from '../services/monitoring-incidents-service';
 import { hasPermission, type AppVariables, type WorkerEnv } from '../types';
 
 const monitoringRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
+
+const monitorConfigSchema = z.object({
+  enabled: z.boolean(),
+  intervalSeconds: z.number().int().min(60).max(86400).default(300),
+  targetUrl: z.string().max(500).nullable().optional(),
+  sourceType: z.enum(['custom_domain', 'workers_dev', 'proxy', 'route', 'manual']).optional(),
+  expectedStatusMin: z.number().int().min(100).max(599).optional().default(200),
+  expectedStatusMax: z.number().int().min(100).max(599).optional().default(399),
+  expectedBodySubstring: z.string().max(240).nullable().optional(),
+  latencyDegradedMs: z.number().int().min(100).max(30000).optional().default(2500),
+  failureThreshold: z.number().int().min(1).max(10).optional().default(2),
+  recoveryThreshold: z.number().int().min(1).max(5).optional().default(1),
+  notifyOnFailure: z.boolean().optional().default(true),
+  notifyOnRecovery: z.boolean().optional().default(true),
+  notifyEmail: z.string().max(240).nullable().optional(),
+});
+
+const patchIncidentSchema = z.object({
+  status: z.enum(['open', 'acknowledged', 'investigating', 'resolved']),
+  note: z.string().max(1000).nullable().optional(),
+});
+
+const incidentNoteSchema = z.object({
+  note: z.string().min(1).max(2000),
+});
 
 monitoringRoutes.get('/api/monitoring/overview', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
   const auth = c.get('auth');
@@ -143,7 +182,7 @@ monitoringRoutes.get('/api/monitoring/notifications', authMiddleware(), requireP
   const auth = c.get('auth');
   const orgId = auth.organizationId;
 
-  const [failedDeploys, unhealthyAccounts, unhealthyProxies, canaryAlerts, failedAlerts] = await Promise.all([
+  const [failedDeploys, unhealthyAccounts, unhealthyProxies, canaryAlerts, failedAlerts, activeIncidents] = await Promise.all([
     c.env.DB.prepare(
       `SELECT d.id, d.target_script_name, d.status, d.error_message, d.updated_at, a.account_name
        FROM deployments d
@@ -230,17 +269,46 @@ monitoringRoutes.get('/api/monitoring/notifications', authMiddleware(), requireP
         created_at: string;
         webhook_name: string;
       }>(),
+    c.env.DB.prepare(
+      `SELECT id, title, summary, severity, status, last_seen_at
+       FROM monitoring_incidents
+       WHERE organization_id = ? AND status != 'resolved'
+       ORDER BY last_seen_at DESC
+       LIMIT 15`
+    )
+      .bind(orgId)
+      .all<{
+        id: string;
+        title: string;
+        summary: string;
+        severity: string;
+        status: string;
+        last_seen_at: string;
+      }>()
+      .catch(() => ({ results: [] as Array<{ id: string; title: string; summary: string; severity: string; status: string; last_seen_at: string }> })),
   ]);
 
   const notifications: Array<{
     id: string;
     severity: 'error' | 'warning' | 'info';
-    category: 'deployment' | 'account' | 'proxy' | 'canary' | 'alert';
+    category: 'deployment' | 'account' | 'proxy' | 'canary' | 'alert' | 'incident';
     title: string;
     message: string;
     targetTab: string;
     timestamp: string;
   }> = [];
+
+  for (const inc of activeIncidents.results) {
+    notifications.push({
+      id: `inc:${inc.id}:${inc.status}`,
+      severity: inc.severity === 'critical' ? 'error' : inc.severity === 'warning' ? 'warning' : 'info',
+      category: 'incident',
+      title: `Incident (${inc.status}): ${inc.title}`,
+      message: inc.summary,
+      targetTab: 'monitoring',
+      timestamp: inc.last_seen_at,
+    });
+  }
 
   for (const dep of failedDeploys.results) {
     notifications.push({
@@ -330,6 +398,183 @@ monitoringRoutes.get('/api/monitoring/notifications', authMiddleware(), requireP
   notifications.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
 
   return c.json({ notifications: notifications.slice(0, 30) });
+});
+
+// --- Phase 2F: Scheduled Website Health Monitors ---
+
+monitoringRoutes.get('/api/monitoring/monitors', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const monitors = await listApplicationMonitoringConfigs(c.env, auth.organizationId);
+  return c.json({ monitors });
+});
+
+monitoringRoutes.put('/api/monitoring/monitors/:projectId', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
+  const auth = c.get('auth');
+  const projectId = c.req.param('projectId') || '';
+  const body = await c.req.json().catch(() => null);
+  const parsed = monitorConfigSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid monitoring configuration payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const config = await upsertApplicationMonitoringConfig(c.env, {
+      organizationId: auth.organizationId,
+      projectId,
+      actorUserId: auth.userId,
+      ipAddress: getClientIp(c),
+      ...parsed.data,
+    });
+    return c.json({ config });
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to update monitoring configuration');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+monitoringRoutes.post('/api/monitoring/monitors/run-scheduled', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
+  const auth = c.get('auth');
+  const body = await c.req.json().catch(() => ({}));
+  const forceDue = Boolean(body?.forceDue);
+  const summary = await runScheduledApplicationHealthChecks(c.env, {
+    organizationId: auth.organizationId,
+    forceDue,
+  });
+  return c.json({ summary });
+});
+
+// --- Phase 2F: Incident Lifecycle & Timeline ---
+
+monitoringRoutes.get('/api/monitoring/incidents', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const status = (c.req.query('status') || 'all') as 'all' | 'active' | 'open' | 'acknowledged' | 'investigating' | 'resolved';
+  const severity = (c.req.query('severity') || 'all') as 'all' | 'critical' | 'warning' | 'info';
+  const projectId = (c.req.query('projectId') || '').trim() || undefined;
+  const limit = Number(c.req.query('limit') || 60);
+  const data = await listIncidents(c.env, auth.organizationId, {
+    status,
+    severity,
+    projectId,
+    limit: Number.isFinite(limit) ? limit : 60,
+  });
+  return c.json(data);
+});
+
+monitoringRoutes.get('/api/monitoring/incidents/:id', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  try {
+    const details = await getIncidentDetails(c.env, auth.organizationId, id);
+    return c.json(details);
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Incident not found');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+monitoringRoutes.patch('/api/monitoring/incidents/:id', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  const body = await c.req.json().catch(() => null);
+  const parsed = patchIncidentSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid incident status update', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const incident = await transitionIncidentStatus(c.env, {
+      organizationId: auth.organizationId,
+      incidentId: id,
+      actorUserId: auth.userId,
+      status: parsed.data.status,
+      note: parsed.data.note ?? null,
+      ipAddress: getClientIp(c),
+    });
+    return c.json({ incident });
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to update incident');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+monitoringRoutes.post('/api/monitoring/incidents/:id/notes', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  const body = await c.req.json().catch(() => null);
+  const parsed = incidentNoteSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid incident note payload', issues: parsed.error.flatten() }, 400);
+  }
+
+  try {
+    const event = await addIncidentNote(c.env, {
+      organizationId: auth.organizationId,
+      incidentId: id,
+      actorUserId: auth.userId,
+      note: parsed.data.note,
+      ipAddress: getClientIp(c),
+    });
+    return c.json({ event }, 201);
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to add incident note');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+// --- Phase 2F: Error Doctor Diagnostics & Advisory AI ---
+
+monitoringRoutes.get('/api/monitoring/incidents/:id/diagnose', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  try {
+    const diagnosis = await diagnoseIncident(c.env, auth, id);
+    return c.json({ diagnosis });
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to diagnose incident');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+monitoringRoutes.post('/api/monitoring/incidents/:id/ai-explain', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('ai.use'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  const rl = await checkRateLimit(c.env, `ai:${auth.organizationId}:${auth.userId}`, 30, 60);
+  if (rl.unavailable) {
+    return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+  }
+  if (!rl.allowed) {
+    return c.json({ error: 'AI rate limit exceeded. Please wait a minute and retry.' }, 429);
+  }
+
+  try {
+    const result = await explainIncidentWithAi(c.env, auth, id);
+    return c.json(result);
+  } catch (err) {
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to generate advisory explanation');
+    return c.json({ error: msg }, /not found/i.test(msg) ? 404 : 400);
+  }
+});
+
+// --- Phase 2F: Unified Historical Logs ---
+
+monitoringRoutes.get('/api/monitoring/logs', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const source = (c.req.query('source') || 'all') as 'all' | 'deployment' | 'build' | 'proxy' | 'health_check' | 'incident' | 'audit';
+  const severity = (c.req.query('severity') || 'all') as 'all' | 'error' | 'warning' | 'info' | 'success';
+  const projectId = (c.req.query('projectId') || '').trim() || undefined;
+  const search = (c.req.query('search') || '').trim() || undefined;
+  const hours = Number(c.req.query('hours') || 168);
+  const limit = Number(c.req.query('limit') || 100);
+
+  const data = await queryUnifiedMonitoringLogs(c.env, auth, {
+    source,
+    severity,
+    projectId,
+    search,
+    hours: Number.isFinite(hours) ? hours : 168,
+    limit: Number.isFinite(limit) ? limit : 100,
+  });
+  return c.json(data);
 });
 
 export { monitoringRoutes };

@@ -456,6 +456,40 @@ export async function cleanupExpiredOperationalRecords(
         return Number(res.meta?.changes ?? 0);
       },
     },
+    {
+      table: 'application_health_checks',
+      executeBatch: async () => {
+        const res = await env.DB.prepare(
+          `DELETE FROM application_health_checks
+           WHERE id IN (
+             SELECT id FROM application_health_checks
+             WHERE checked_at < ?
+             ORDER BY checked_at ASC
+             LIMIT ?
+           )`
+        )
+          .bind(operationalCutoffIso, batchSize)
+          .run();
+        return Number(res.meta?.changes ?? 0);
+      },
+    },
+    {
+      table: 'monitoring_incidents',
+      executeBatch: async () => {
+        const res = await env.DB.prepare(
+          `DELETE FROM monitoring_incidents
+           WHERE id IN (
+             SELECT id FROM monitoring_incidents
+             WHERE status = 'resolved' AND COALESCE(resolved_at, updated_at) < ?
+             ORDER BY COALESCE(resolved_at, updated_at) ASC
+             LIMIT ?
+           )`
+        )
+          .bind(operationalCutoffIso, batchSize)
+          .run();
+        return Number(res.meta?.changes ?? 0);
+      },
+    },
   ];
 
   const tables: AuthCleanupTableResult[] = [];

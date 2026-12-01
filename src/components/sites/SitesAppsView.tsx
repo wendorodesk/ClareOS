@@ -39,6 +39,7 @@ import type {
 } from '../../types/api';
 import { DocHelpButton } from '../DocsView';
 import type { NavTab } from '../layout/navigation';
+import type { MonitoringTab } from '../monitoring/MonitoringView';
 import { Button } from '../ui/Button';
 import { Card, MetricCard } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -59,6 +60,7 @@ interface SitesAppsViewProps {
   onChangeExperienceMode: (mode: ExperienceMode) => void;
   onRefreshWorkspace: () => Promise<void>;
   onNavigateTab: (tab: NavTab) => void;
+  onOpenMonitoring?: (tab: MonitoringTab, scriptName?: string | null) => void;
   onOpenProjectSection: (projectId: string, section: 'code' | 'wrangler' | 'bindings' | 'builds' | 'settings') => void;
   onOpenDeploymentsForProject: (projectId: string) => void;
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
@@ -162,6 +164,7 @@ export function SitesAppsView({
   onChangeExperienceMode,
   onRefreshWorkspace,
   onNavigateTab,
+  onOpenMonitoring,
   onOpenProjectSection,
   onOpenDeploymentsForProject,
   onOpenDoc,
@@ -366,6 +369,7 @@ export function SitesAppsView({
           onBack={() => setSelectedProjectId(null)}
           onStartOnboarding={(projId) => openWizardForProject(projId)}
           onNavigateTab={onNavigateTab}
+          onOpenMonitoring={onOpenMonitoring}
           onOpenProjectSection={onOpenProjectSection}
           onOpenDeploymentsForProject={onOpenDeploymentsForProject}
           onRefreshList={handleRefreshAll}
@@ -739,14 +743,19 @@ export function SitesAppsView({
                         <div className="flex items-start gap-2 min-w-0">
                           <HealthIcon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${healthMeta.textClass}`} aria-hidden="true" />
                           <div className="min-w-0">
-                            <div className="text-zinc-500 dark:text-zinc-400">Website Health</div>
+                            <div className="text-zinc-500 dark:text-zinc-400">
+                              Website Health{app.health.monitoringEnabled ? ' · Scheduled' : ''}
+                            </div>
                             <div className={`font-medium truncate tabular-nums ${healthMeta.textClass}`}>
-                              {healthMeta.label}
+                              {app.health.monitoringState === 'degraded'
+                                ? 'Degraded'
+                                : healthMeta.label}
                               {app.health.status === 'succeeded' && app.health.httpStatus
                                 ? ` · HTTP ${app.health.httpStatus}${app.health.responseTimeMs !== null ? ` (${app.health.responseTimeMs}ms)` : ''}`
                                 : app.health.lastCheckedAt
                                   ? ` · ${formatRelativeTime(app.health.lastCheckedAt)}`
                                   : ''}
+                              {app.activeIncident ? ` · Incident (${app.activeIncident.status})` : ''}
                             </div>
                           </div>
                         </div>
@@ -782,9 +791,17 @@ export function SitesAppsView({
                           <Hammer className="w-3.5 h-3.5" aria-hidden="true" />
                           View Deployments
                         </Button>
-                        <Button variant="ghost" size="xs" onClick={() => onNavigateTab('monitoring')}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() =>
+                            onOpenMonitoring
+                              ? onOpenMonitoring('analytics', app.cloudflare.primaryScriptName)
+                              : onNavigateTab('monitoring')
+                          }
+                        >
                           <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-                          Logs & Diagnostics
+                          Logs &amp; Live Tail
                         </Button>
                         {canCheckHealth && (
                           <Button

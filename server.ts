@@ -158,6 +158,35 @@ async function bootstrap() {
         }
       });
 
+      const contentType = (webResponse.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/event-stream') && webResponse.body) {
+        res.flushHeaders?.();
+        const reader = webResponse.body.getReader();
+        let clientClosed = false;
+        const onClose = () => {
+          clientClosed = true;
+          reader.cancel().catch(() => undefined);
+        };
+        req.on('close', onClose);
+        try {
+          while (!clientClosed) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0 && !clientClosed) {
+              res.write(Buffer.from(value));
+            }
+          }
+        } catch {
+          // Stream aborted by client or upstream
+        } finally {
+          req.off('close', onClose);
+          if (!res.writableEnded) {
+            res.end();
+          }
+        }
+        return;
+      }
+
       const arrayBuf = await webResponse.arrayBuffer();
       res.send(Buffer.from(arrayBuf));
     } catch (err) {

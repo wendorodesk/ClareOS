@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  Cloud,
   Code2,
   Compass,
   Database,
@@ -20,6 +19,8 @@ import {
   Rocket,
   ShieldAlert,
   ShieldCheck,
+  Stethoscope,
+  Terminal,
 } from 'lucide-react';
 import { apiFetch, formatDateTime, formatRelativeTime } from '../../lib/api';
 import type { ExperienceMode } from '../../lib/preferences';
@@ -32,6 +33,8 @@ import type {
   SiteAppOverviewResponse,
   WebsiteHealthStatus,
 } from '../../types/api';
+import type { MonitoringTab } from '../monitoring/MonitoringView';
+import { ErrorDoctorDrawer } from '../monitoring/ErrorDoctorDrawer';
 import { Button } from '../ui/Button';
 import { Card, MetricCard } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -49,6 +52,7 @@ interface ApplicationDetailPanelProps {
   onBack: () => void;
   onStartOnboarding: (projectId: string) => void;
   onNavigateTab: (tab: NavTab) => void;
+  onOpenMonitoring?: (tab: MonitoringTab, scriptName?: string | null) => void;
   onOpenProjectSection: (projectId: string, section: 'code' | 'wrangler' | 'bindings' | 'builds' | 'settings') => void;
   onOpenDeploymentsForProject: (projectId: string) => void;
   onRefreshList: () => Promise<void>;
@@ -95,6 +99,7 @@ export function ApplicationDetailPanel({
   onBack,
   onStartOnboarding,
   onNavigateTab,
+  onOpenMonitoring,
   onOpenProjectSection,
   onOpenDeploymentsForProject,
   onRefreshList,
@@ -110,6 +115,15 @@ export function ApplicationDetailPanel({
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
 
+  // Phase 2F scheduled monitor & Error Doctor state
+  const [monitorEnabled, setMonitorEnabled] = useState(false);
+  const [monitorInterval, setMonitorInterval] = useState(300);
+  const [monitorThreshold, setMonitorThreshold] = useState(2);
+  const [monitorNotifyEmail, setMonitorNotifyEmail] = useState('');
+  const [savingMonitor, setSavingMonitor] = useState(false);
+  const [doctorOpen, setDoctorOpen] = useState(false);
+  const [incidentBusy, setIncidentBusy] = useState(false);
+
   const [activityFilter, setActivityFilter] = useState<'all' | SiteAppActivityEvent['category']>('all');
 
   const [confirmDeployOpen, setConfirmDeployOpen] = useState(false);
@@ -117,6 +131,7 @@ export function ApplicationDetailPanel({
 
   const canDeploy = userPermissions ? userPermissions.includes('workers.deploy') : userRole !== 'viewer';
   const canCheckHealth = userPermissions ? userPermissions.includes('monitoring.write') : userRole !== 'viewer';
+  const canUseAi = userPermissions ? userPermissions.includes('ai.use') : userRole !== 'viewer';
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -126,6 +141,12 @@ export function ApplicationDetailPanel({
       setData(res);
       if (res.healthSummary.candidateUrls.length > 0 && !selectedUrl) {
         setSelectedUrl(res.healthSummary.candidateUrls[0].url);
+      }
+      if (res.healthSummary.monitoringConfig) {
+        setMonitorEnabled(res.healthSummary.monitoringConfig.enabled);
+        setMonitorInterval(res.healthSummary.monitoringConfig.intervalSeconds);
+        setMonitorThreshold(res.healthSummary.monitoringConfig.failureThreshold);
+        setMonitorNotifyEmail(res.healthSummary.monitoringConfig.notifyEmail || '');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load application overview');
@@ -156,6 +177,47 @@ export function ApplicationDetailPanel({
       toast.error(msg);
     } finally {
       setCheckingHealth(false);
+    }
+  };
+
+  const handleSaveScheduledMonitor = async () => {
+    const targetUrl = customUrl.trim() || selectedUrl || undefined;
+    setSavingMonitor(true);
+    try {
+      await apiFetch(`/api/sites-apps/${encodeURIComponent(projectId)}/monitoring`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: monitorEnabled,
+          intervalSeconds: monitorInterval,
+          failureThreshold: monitorThreshold,
+          targetUrl: targetUrl || null,
+          notifyEmail: monitorNotifyEmail.trim() || null,
+        }),
+      });
+      toast.success(monitorEnabled ? 'Scheduled website monitoring enabled.' : 'Scheduled website monitoring updated.');
+      await loadDetail();
+      await onRefreshList();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to save scheduled monitoring settings.');
+    } finally {
+      setSavingMonitor(false);
+    }
+  };
+
+  const handleIncidentTransition = async (incidentId: string, status: 'acknowledged' | 'resolved') => {
+    setIncidentBusy(true);
+    try {
+      await apiFetch(`/api/monitoring/incidents/${encodeURIComponent(incidentId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      toast.success(`Incident ${status}.`);
+      await loadDetail();
+      await onRefreshList();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update incident.');
+    } finally {
+      setIncidentBusy(false);
     }
   };
 
@@ -278,6 +340,20 @@ export function ApplicationDetailPanel({
               <span>Run Health Check</span>
             </Button>
           )}
+          <Button variant="outline" size="sm" onClick={() => setDoctorOpen(true)}>
+            <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Error Doctor</span>
+          </Button>
+          {onOpenMonitoring && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenMonitoring('analytics', app.cloudflare.primaryScriptName)}
+            >
+              <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Live Tail</span>
+            </Button>
+          )}
           {canDeploy && (
             <Button variant="primary" size="sm" onClick={() => setConfirmDeployOpen(true)}>
               <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
@@ -308,6 +384,31 @@ export function ApplicationDetailPanel({
       {/* Tab 1: Overview & Actions */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          {healthSummary.activeIncident && (
+            <FeedbackBanner
+              variant={healthSummary.activeIncident.severity === 'critical' ? 'error' : 'warning'}
+              title={`Active Incident (${healthSummary.activeIncident.status}): ${healthSummary.activeIncident.title}`}
+              message={healthSummary.activeIncident.summary}
+              action={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant="outline" size="xs" onClick={() => setDoctorOpen(true)}>
+                    Error Doctor
+                  </Button>
+                  {canCheckHealth && healthSummary.activeIncident.status === 'open' && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      loading={incidentBusy}
+                      onClick={() => handleIncidentTransition(healthSummary.activeIncident!.id, 'acknowledged')}
+                    >
+                      Acknowledge
+                    </Button>
+                  )}
+                </div>
+              }
+            />
+          )}
+
           {app.deployment.errorGuidance && (
             <FeedbackBanner
               variant="error"
@@ -628,28 +729,69 @@ export function ApplicationDetailPanel({
             />
           )}
 
-          {/* On-demand Health Probe Controls (no aggressive background polling) */}
+          {healthSummary.activeIncident && (
+            <FeedbackBanner
+              variant={healthSummary.activeIncident.severity === 'critical' ? 'error' : 'warning'}
+              title={`Active Incident (${healthSummary.activeIncident.status}): ${healthSummary.activeIncident.title}`}
+              message={healthSummary.activeIncident.summary}
+              action={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant="outline" size="xs" onClick={() => setDoctorOpen(true)}>
+                    Diagnose
+                  </Button>
+                  {canCheckHealth && healthSummary.activeIncident.status === 'open' && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      loading={incidentBusy}
+                      onClick={() => handleIncidentTransition(healthSummary.activeIncident!.id, 'acknowledged')}
+                    >
+                      Acknowledge
+                    </Button>
+                  )}
+                  {canCheckHealth && healthSummary.activeIncident.status !== 'resolved' && (
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      loading={incidentBusy}
+                      onClick={() => handleIncidentTransition(healthSummary.activeIncident!.id, 'resolved')}
+                    >
+                      Resolve
+                    </Button>
+                  )}
+                </div>
+              }
+            />
+          )}
+
+          {/* On-demand Health Probe Controls */}
           <Card variant="neutral" padding="md">
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                     Run Website Availability Check
                   </h2>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    On-demand SSRF-validated probe against your deployed HTTPS endpoint or custom domain.
+                    SSRF-validated probe with DNS, redirect hop revalidation, bounded response check, and TLS certificate inspection.
                   </p>
                 </div>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={checkingHealth}
-                  disabled={!canCheckHealth}
-                  onClick={handleRunHealthCheck}
-                >
-                  <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Run Check Now</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setDoctorOpen(true)}>
+                    <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Open Error Doctor</span>
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={checkingHealth}
+                    disabled={!canCheckHealth}
+                    onClick={handleRunHealthCheck}
+                  >
+                    <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Run Check Now</span>
+                  </Button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -692,6 +834,102 @@ export function ApplicationDetailPanel({
                   />
                 </div>
               </div>
+
+              {/* Scheduled Monitoring Inline Policy */}
+              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
+                      Scheduled Monitoring &amp; Incident Policy
+                    </div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Automatically probe this app on a bounded schedule and open deduplicated incidents after consecutive failures.
+                    </div>
+                  </div>
+                  {canCheckHealth && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      loading={savingMonitor}
+                      onClick={handleSaveScheduledMonitor}
+                    >
+                      Save Monitoring Policy
+                    </Button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end">
+                  <label className="inline-flex items-center gap-2 cursor-pointer pb-2">
+                    <input
+                      type="checkbox"
+                      checked={monitorEnabled}
+                      disabled={!canCheckHealth}
+                      onChange={(e) => setMonitorEnabled(e.target.checked)}
+                      className="accent-orange-600"
+                    />
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">Enable scheduled checks</span>
+                  </label>
+
+                  <div>
+                    <label
+                      htmlFor="monitor-interval-select"
+                      className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                    >
+                      Interval
+                    </label>
+                    <Select
+                      id="monitor-interval-select"
+                      compact
+                      disabled={!canCheckHealth}
+                      value={monitorInterval}
+                      onChange={(e) => setMonitorInterval(Number(e.target.value))}
+                    >
+                      <option value={60}>Every 1 min (60s)</option>
+                      <option value={300}>Every 5 min (300s)</option>
+                      <option value={900}>Every 15 min (900s)</option>
+                      <option value={1800}>Every 30 min (1800s)</option>
+                      <option value={3600}>Every 1 hr (3600s)</option>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="monitor-threshold-input"
+                      className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                    >
+                      Failure Threshold
+                    </label>
+                    <Input
+                      id="monitor-threshold-input"
+                      compact
+                      type="number"
+                      min={1}
+                      max={10}
+                      disabled={!canCheckHealth}
+                      value={monitorThreshold}
+                      onChange={(e) => setMonitorThreshold(Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="monitor-notify-email"
+                      className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1"
+                    >
+                      Alert Email (Optional)
+                    </label>
+                    <Input
+                      id="monitor-notify-email"
+                      compact
+                      type="email"
+                      disabled={!canCheckHealth}
+                      value={monitorNotifyEmail}
+                      onChange={(e) => setMonitorNotifyEmail(e.target.value)}
+                      placeholder="oncall@example.com"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           </Card>
 
@@ -710,8 +948,17 @@ export function ApplicationDetailPanel({
                     ? `${healthSummary.latestCheck.responseTimeMs} ms`
                     : '—'
                 }
+                hint={healthSummary.latestCheck.degradedReason || undefined}
               />
-              <MetricCard label="SSL / TLS" value={healthSummary.latestCheck.sslStatus || 'Unverified'} />
+              <MetricCard
+                label="SSL / TLS"
+                value={healthSummary.latestCheck.sslStatus || 'Unverified'}
+                hint={
+                  healthSummary.latestCheck.tlsExpiresAt
+                    ? `Expires ${healthSummary.latestCheck.tlsExpiresAt.slice(0, 10)}`
+                    : undefined
+                }
+              />
               <MetricCard label="DNS Readiness" value={healthSummary.latestCheck.dnsStatus || 'Unverified'} />
               <MetricCard label="Route Status" value={healthSummary.latestCheck.routeStatus || 'Unverified'} />
               <MetricCard
@@ -902,6 +1149,15 @@ export function ApplicationDetailPanel({
         message={`This triggers a production deployment of "${app.name}" using your configured Cloudflare account and approves any pending project bindings.`}
         detail={`Script: ${app.cloudflare.primaryScriptName} · Account: ${app.cloudflare.primaryAccountName || 'Connected default'}`}
         confirmLabel="Confirm & Deploy"
+      />
+
+      <ErrorDoctorDrawer
+        open={doctorOpen}
+        onClose={() => setDoctorOpen(false)}
+        projectId={app.id}
+        incidentId={healthSummary.activeIncident?.id || null}
+        canUseAi={canUseAi}
+        onNavigateTab={onNavigateTab}
       />
     </div>
   );

@@ -14,7 +14,13 @@ export type AlertEventType =
   | 'canary.recovered'
   | 'git.deploy_triggered'
   | 'git.sync_failed'
-  | 'account.token_expiring';
+  | 'account.token_expiring'
+  | 'app.health_failed'
+  | 'app.health_degraded'
+  | 'app.health_recovered'
+  | 'incident.opened'
+  | 'incident.acknowledged'
+  | 'incident.resolved';
 
 export const ALL_ALERT_EVENTS: AlertEventType[] = [
   'deployment.failed',
@@ -27,6 +33,12 @@ export const ALL_ALERT_EVENTS: AlertEventType[] = [
   'git.deploy_triggered',
   'git.sync_failed',
   'account.token_expiring',
+  'app.health_failed',
+  'app.health_degraded',
+  'app.health_recovered',
+  'incident.opened',
+  'incident.acknowledged',
+  'incident.resolved',
 ];
 
 export interface AlertWebhookRow {
@@ -279,6 +291,91 @@ export async function dispatchAlertEvent(
     return { delivered, failed };
   } catch {
     return { delivered: 0, failed: 0 };
+  }
+}
+
+export async function dispatchAlertEventsWithDedupe(
+  env: WorkerEnv,
+  params: {
+    organizationId: string;
+    eventTypes: AlertEventType[];
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    summary: string;
+    details?: Record<string, unknown>;
+  }
+): Promise<{ delivered: number; failed: number; results: Array<{ webhookId: string; webhookName: string; provider: string; status: 'sent' | 'failed'; httpStatus: number | null; errorMessage: string | null }> }> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT * FROM alert_webhooks WHERE organization_id = ? AND enabled = 1`
+    )
+      .bind(params.organizationId)
+      .all<AlertWebhookRow>();
+
+    let delivered = 0;
+    let failed = 0;
+    const results: Array<{
+      webhookId: string;
+      webhookName: string;
+      provider: string;
+      status: 'sent' | 'failed';
+      httpStatus: number | null;
+      errorMessage: string | null;
+    }> = [];
+
+    const primaryEvent = params.eventTypes[0] || 'incident.opened';
+
+    for (const hook of rows.results) {
+      let subscribed: string[] = [];
+      try {
+        subscribed = JSON.parse(hook.events_json || '[]');
+      } catch {
+        subscribed = [];
+      }
+      const matchedEvent =
+        subscribed.length === 0 || subscribed.includes('all')
+          ? primaryEvent
+          : params.eventTypes.find((evt) => subscribed.includes(evt));
+      if (!matchedEvent) {
+        continue;
+      }
+
+      const res = await deliverToWebhook(env, hook, {
+        eventType: matchedEvent,
+        severity: params.severity,
+        title: params.title,
+        summary: params.summary,
+        details: params.details,
+      });
+      if (res.status === 'sent') delivered++;
+      else failed++;
+
+      results.push({
+        webhookId: hook.id,
+        webhookName: hook.name,
+        provider: hook.provider,
+        status: res.status,
+        httpStatus: res.httpStatus,
+        errorMessage: res.errorMessage,
+      });
+    }
+
+    return { delivered, failed, results };
+  } catch (err) {
+    return {
+      delivered: 0,
+      failed: 0,
+      results: [
+        {
+          webhookId: 'system',
+          webhookName: 'Alert dispatcher',
+          provider: 'webhook',
+          status: 'failed',
+          httpStatus: null,
+          errorMessage: redactSecrets(err instanceof Error ? err.message : 'Alert dispatch failed'),
+        },
+      ],
+    };
   }
 }
 

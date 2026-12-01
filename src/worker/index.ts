@@ -28,6 +28,7 @@ import {
 } from './services/deployment-engine';
 import { syncAllConnectedAccounts } from './services/inventory';
 import { evaluateActiveCanaryRollouts } from './services/canary';
+import { runScheduledApplicationHealthChecks } from './services/monitoring-incidents-service';
 import { runScheduledProxyHealthChecks } from './services/proxy-service';
 import { cleanupExpiredAuthRecords, cleanupExpiredOperationalRecords } from './services/auth-cleanup';
 import { ensureAutoEncryptionKey, isProductionRuntime } from './security';
@@ -207,6 +208,7 @@ export interface ScheduledSyncSummary {
   outboxRecoveryOk: boolean;
   canaryEvaluation: Awaited<ReturnType<typeof evaluateActiveCanaryRollouts>> | null;
   proxyHealthChecks: Awaited<ReturnType<typeof runScheduledProxyHealthChecks>> | null;
+  appHealthMonitoring: Awaited<ReturnType<typeof runScheduledApplicationHealthChecks>> | null;
   taskDurationsMs?: Record<string, number>;
 }
 
@@ -221,6 +223,7 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     outboxRecoveryOk: false,
     canaryEvaluation: null,
     proxyHealthChecks: null,
+    appHealthMonitoring: null,
     taskDurationsMs,
   };
 
@@ -305,6 +308,16 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
   } catch (err) {
     console.error(
       '[Scheduled Proxy Health Check Error]',
+      redactSecrets(err instanceof Error ? err.message : String(err))
+    );
+  }
+  try {
+    await runTimed('appHealthMonitoring', async () => {
+      summary.appHealthMonitoring = await runScheduledApplicationHealthChecks(env);
+    });
+  } catch (err) {
+    console.error(
+      '[Scheduled App Health Monitoring Error]',
       redactSecrets(err instanceof Error ? err.message : String(err))
     );
   }

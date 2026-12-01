@@ -1,5 +1,4 @@
 import { validateUpstreamUrl } from '../../proxy-worker/proxy-config';
-import { safeOutboundFetch } from '../../proxy-worker/upstream-fetch';
 import { generateUuid, redactSecrets } from '../crypto';
 import { recordAuditLog } from '../security';
 import { getSourceBucket } from '../source-bucket';
@@ -12,7 +11,16 @@ import {
   type BuildRunRecord,
   type BuildRunnerPublicConfig,
 } from './build-execution';
-import { runDomainHealthDiagnostics } from './domains-service';
+import {
+  executeWebsiteHealthProbe,
+  getApplicationMonitoringConfig,
+  getIncidentById,
+  getMonitoringSummariesByProject,
+  recordProbeOutcomeIntoMonitorAndIncidents,
+  type ApplicationMonitoringConfigRecord,
+  type MonitoringIncidentRecord,
+  type MonitoringState,
+} from './monitoring-incidents-service';
 import {
   assembleNormalizedWranglerState,
   detectProjectDependencies,
@@ -116,6 +124,11 @@ export interface SiteAppHealthCheckRecord {
   routeStatus: string | null;
   errorMessage: string | null;
   diagnostics: Record<string, unknown>;
+  isScheduled: boolean;
+  degradedReason: string | null;
+  tlsExpiresAt: string | null;
+  tlsIssuer: string | null;
+  responseBytesRead: number | null;
   checkedBy: string | null;
   checkedAt: string;
 }
@@ -123,6 +136,7 @@ export interface SiteAppHealthCheckRecord {
 export interface SiteAppHealthSummary {
   projectId: string;
   status: WebsiteHealthStatus;
+  monitoringState: MonitoringState;
   statusLabel: string;
   statusExplanation: string;
   latestCheck: SiteAppHealthCheckRecord | null;
@@ -130,6 +144,8 @@ export interface SiteAppHealthSummary {
   recentFailures: SiteAppHealthCheckRecord[];
   history: SiteAppHealthCheckRecord[];
   candidateUrls: SiteAppCandidateUrl[];
+  monitoringConfig: ApplicationMonitoringConfigRecord | null;
+  activeIncident: MonitoringIncidentRecord | null;
 }
 
 export interface SiteAppOnboardingStep {
@@ -274,18 +290,32 @@ export interface SiteAppSummary {
   };
   health: {
     status: WebsiteHealthStatus;
+    monitoringState: MonitoringState;
     statusLabel: string;
     targetUrl: string | null;
     httpStatus: number | null;
     responseTimeMs: number | null;
     sslStatus: string | null;
+    tlsExpiresAt: string | null;
+    degradedReason: string | null;
     dnsStatus: string | null;
     routeStatus: string | null;
     lastCheckedAt: string | null;
     lastSuccessfulAt: string | null;
     recentFailureCount: number;
     errorMessage: string | null;
+    monitoringEnabled: boolean;
+    monitoringIntervalSeconds: number | null;
+    consecutiveFailures: number;
   };
+  activeIncident: {
+    id: string;
+    title: string;
+    severity: 'critical' | 'warning' | 'info';
+    status: 'open' | 'acknowledged' | 'investigating' | 'resolved';
+    failureCount: number;
+    lastSeenAt: string;
+  } | null;
   readinessSummary: {
     overallStatus: ReadinessStatus;
     readyCount: number;
@@ -476,6 +506,7 @@ export function translateTechnicalError(rawError: string | null | undefined): Pl
 }
 
 function mapHealthCheckRow(row: Record<string, unknown>): SiteAppHealthCheckRecord {
+  const diagnostics = safeJsonParse<Record<string, unknown>>(row.diagnostics_json as string | null, {});
   return {
     id: String(row.id),
     projectId: String(row.project_id),
@@ -493,7 +524,16 @@ function mapHealthCheckRow(row: Record<string, unknown>): SiteAppHealthCheckReco
     dnsStatus: row.dns_status ? String(row.dns_status) : null,
     routeStatus: row.route_status ? String(row.route_status) : null,
     errorMessage: row.error_message ? String(row.error_message) : null,
-    diagnostics: safeJsonParse<Record<string, unknown>>(row.diagnostics_json as string | null, {}),
+    diagnostics,
+    isScheduled: Number(row.is_scheduled ?? 0) === 1,
+    degradedReason: row.degraded_reason
+      ? String(row.degraded_reason)
+      : typeof diagnostics.degradedReason === 'string'
+        ? diagnostics.degradedReason
+        : null,
+    tlsExpiresAt: row.tls_expires_at ? String(row.tls_expires_at) : null,
+    tlsIssuer: row.tls_issuer ? String(row.tls_issuer) : null,
+    responseBytesRead: row.response_bytes_read != null ? Number(row.response_bytes_read) : null,
     checkedBy: row.checked_by ? String(row.checked_by) : null,
     checkedAt: String(row.checked_at),
   };
@@ -612,22 +652,45 @@ function deriveCandidateUrls(params: {
   return out;
 }
 
-function summarizeHealthStatus(history: SiteAppHealthCheckRecord[]): {
+function summarizeHealthStatus(
+  history: SiteAppHealthCheckRecord[],
+  hasCandidateUrl = false,
+  monitoringConfig?: ApplicationMonitoringConfigRecord | null
+): {
   status: WebsiteHealthStatus;
+  monitoringState: MonitoringState;
   statusLabel: string;
   statusExplanation: string;
 } {
   if (history.length === 0) {
+    const monitoringState: MonitoringState = monitoringConfig
+      ? monitoringConfig.currentState
+      : hasCandidateUrl
+        ? 'not_yet_checked'
+        : 'not_configured';
     return {
       status: 'not_run',
-      statusLabel: 'Not checked yet',
-      statusExplanation: 'No website health check has been run yet for this application.',
+      monitoringState,
+      statusLabel: monitoringState === 'not_configured' ? 'Not configured' : 'Not checked yet',
+      statusExplanation:
+        monitoringState === 'not_configured'
+          ? 'No deployed Worker URL or domain target is configured for health checks yet.'
+          : 'No website health check has been run yet for this application.',
     };
   }
   const latest = history[0];
   if (latest.checkStatus === 'succeeded') {
+    if (latest.degradedReason) {
+      return {
+        status: 'succeeded',
+        monitoringState: 'degraded',
+        statusLabel: `Degraded${latest.httpStatus ? ` (HTTP ${latest.httpStatus})` : ''}`,
+        statusExplanation: latest.degradedReason,
+      };
+    }
     return {
       status: 'succeeded',
+      monitoringState: 'healthy',
       statusLabel: `Healthy${latest.httpStatus ? ` (HTTP ${latest.httpStatus})` : ''}`,
       statusExplanation: `Last check succeeded at ${latest.checkedAt}${latest.responseTimeMs != null ? ` in ${latest.responseTimeMs}ms` : ''}.`,
     };
@@ -635,12 +698,14 @@ function summarizeHealthStatus(history: SiteAppHealthCheckRecord[]): {
   if (latest.checkStatus === 'failed') {
     return {
       status: 'failed',
+      monitoringState: 'failed',
       statusLabel: `Failed${latest.httpStatus ? ` (HTTP ${latest.httpStatus})` : ''}`,
       statusExplanation: latest.errorMessage || `Last health check failed at ${latest.checkedAt}.`,
     };
   }
   return {
     status: 'unavailable',
+    monitoringState: 'unavailable',
     statusLabel: 'Verification unavailable',
     statusExplanation:
       latest.errorMessage || 'Live health verification could not reach the target endpoint from the current runtime.',
@@ -684,6 +749,7 @@ export async function listSitesAndApps(
     accessCfgRow,
     turnstileCfgRow,
     domainProfilesRes,
+    monitoringSummaries,
   ] = await Promise.all([
     env.DB.prepare(
       `SELECT * FROM worker_projects WHERE organization_id = ? ORDER BY updated_at DESC`
@@ -806,6 +872,7 @@ export async function listSitesAndApps(
       .bind(organizationId)
       .all<{ cf_zone_id: string; ssl_available: number; ssl_status: string | null }>()
       .catch(() => ({ results: [] as Array<{ cf_zone_id: string; ssl_available: number; ssl_status: string | null }> })),
+    getMonitoringSummariesByProject(env, organizationId),
   ]);
 
   const accounts = accountsRes.results;
@@ -1043,7 +1110,9 @@ export async function listSitesAndApps(
     const projectHealthChecks = healthChecksRes.results
       .filter((h) => String(h.project_id) === projectId)
       .map(mapHealthCheckRow);
-    const healthMeta = summarizeHealthStatus(projectHealthChecks);
+    const monitorCfg = monitoringSummaries.configsByProjectId.get(projectId) || null;
+    const activeIncident = monitoringSummaries.activeIncidentByProjectId.get(projectId) || null;
+    const healthMeta = summarizeHealthStatus(projectHealthChecks, candidateUrls.length > 0, monitorCfg);
     const latestHealth = projectHealthChecks[0] || null;
     const lastSuccessHealth = projectHealthChecks.find((h) => h.checkStatus === 'succeeded') || null;
     const recentFailureCount = projectHealthChecks.filter((h) => h.checkStatus === 'failed').length;
@@ -1112,15 +1181,17 @@ export async function listSitesAndApps(
           : 'verification_unavailable';
 
     const monitoringHealthStatus: ReadinessStatus =
-      healthMeta.status === 'failed'
+      healthMeta.status === 'failed' || Boolean(activeIncident && activeIncident.severity === 'critical')
         ? 'blocked'
-        : healthMeta.status === 'unavailable'
-          ? 'verification_unavailable'
-          : healthMeta.status === 'not_run'
-            ? candidateUrls.length > 0
-              ? 'needs_attention'
-              : 'not_configured'
-            : 'ready';
+        : healthMeta.monitoringState === 'degraded' || Boolean(activeIncident)
+          ? 'needs_attention'
+          : healthMeta.status === 'unavailable'
+            ? 'verification_unavailable'
+            : healthMeta.status === 'not_run'
+              ? candidateUrls.length > 0
+                ? 'needs_attention'
+                : 'not_configured'
+              : 'ready';
 
     const pillarStatuses: ReadinessStatus[] = [
       configStatus,
@@ -1275,18 +1346,34 @@ export async function listSitesAndApps(
       },
       health: {
         status: healthMeta.status,
+        monitoringState: healthMeta.monitoringState,
         statusLabel: healthMeta.statusLabel,
-        targetUrl: latestHealth?.targetUrl || candidateUrls[0]?.url || null,
-        httpStatus: latestHealth?.httpStatus ?? null,
-        responseTimeMs: latestHealth?.responseTimeMs ?? null,
-        sslStatus: latestHealth?.sslStatus ?? null,
-        dnsStatus: latestHealth?.dnsStatus ?? null,
+        targetUrl: latestHealth?.targetUrl || monitorCfg?.targetUrl || candidateUrls[0]?.url || null,
+        httpStatus: latestHealth?.httpStatus ?? monitorCfg?.lastHttpStatus ?? null,
+        responseTimeMs: latestHealth?.responseTimeMs ?? monitorCfg?.lastLatencyMs ?? null,
+        sslStatus: latestHealth?.sslStatus ?? monitorCfg?.lastTlsStatus ?? null,
+        tlsExpiresAt: latestHealth?.tlsExpiresAt ?? monitorCfg?.lastTlsExpiresAt ?? null,
+        degradedReason: latestHealth?.degradedReason ?? null,
+        dnsStatus: latestHealth?.dnsStatus ?? monitorCfg?.lastDnsStatus ?? null,
         routeStatus: latestHealth?.routeStatus ?? null,
-        lastCheckedAt: latestHealth?.checkedAt ?? null,
-        lastSuccessfulAt: lastSuccessHealth?.checkedAt ?? null,
+        lastCheckedAt: latestHealth?.checkedAt ?? monitorCfg?.lastCheckAt ?? null,
+        lastSuccessfulAt: lastSuccessHealth?.checkedAt ?? monitorCfg?.lastSuccessAt ?? null,
         recentFailureCount,
-        errorMessage: latestHealth?.errorMessage ?? null,
+        errorMessage: latestHealth?.errorMessage ?? monitorCfg?.lastError ?? null,
+        monitoringEnabled: Boolean(monitorCfg?.enabled),
+        monitoringIntervalSeconds: monitorCfg?.intervalSeconds ?? null,
+        consecutiveFailures: monitorCfg?.consecutiveFailures ?? 0,
       },
+      activeIncident: activeIncident
+        ? {
+            id: activeIncident.id,
+            title: activeIncident.title,
+            severity: activeIncident.severity,
+            status: activeIncident.status,
+            failureCount: activeIncident.failureCount,
+            lastSeenAt: activeIncident.lastSeenAt,
+          }
+        : null,
       readinessSummary: {
         overallStatus: overallReadiness,
         readyCount,
@@ -1950,7 +2037,7 @@ export async function getApplicationHealthSummary(
     throw new Error('Application project not found');
   }
 
-  const [checksRes, versionsRes, invRes, domainMappingsRes, proxyMappingsRes, configsRes, latestDeployRes] =
+  const [checksRes, versionsRes, invRes, domainMappingsRes, proxyMappingsRes, configsRes, latestDeployRes, monitoringConfig, openIncidentRow] =
     await Promise.all([
       env.DB.prepare(
         `SELECT * FROM application_health_checks
@@ -2015,7 +2102,20 @@ export async function getApplicationHealthSummary(
       )
         .bind(organizationId, projectId)
         .first<{ workers_dev_url: string; cloudflare_account_id: string }>(),
+      getApplicationMonitoringConfig(env, organizationId, projectId),
+      env.DB.prepare(
+        `SELECT id FROM monitoring_incidents
+         WHERE organization_id = ? AND project_id = ? AND status != 'resolved'
+         ORDER BY last_seen_at DESC LIMIT 1`
+      )
+        .bind(organizationId, projectId)
+        .first<{ id: string }>()
+        .catch(() => null),
     ]);
+
+  const activeIncident = openIncidentRow?.id
+    ? await getIncidentById(env, organizationId, openIncidentRow.id)
+    : null;
 
   const cfAccts: Array<{ accountId: string; workersDevUrl: string | null; workersDevEnabled: boolean }> = [];
   for (const v of versionsRes.results) {
@@ -2058,11 +2158,12 @@ export async function getApplicationHealthSummary(
   });
 
   const history = checksRes.results.map(mapHealthCheckRow);
-  const meta = summarizeHealthStatus(history);
+  const meta = summarizeHealthStatus(history, candidateUrls.length > 0, monitoringConfig);
 
   return {
     projectId,
     status: meta.status,
+    monitoringState: meta.monitoringState,
     statusLabel: meta.statusLabel,
     statusExplanation: meta.statusExplanation,
     latestCheck: history[0] || null,
@@ -2070,6 +2171,8 @@ export async function getApplicationHealthSummary(
     recentFailures: history.filter((h) => h.checkStatus === 'failed').slice(0, 5),
     history,
     candidateUrls,
+    monitoringConfig,
+    activeIncident,
   };
 }
 
@@ -2086,22 +2189,33 @@ export async function runApplicationHealthCheck(
 ): Promise<{
   check: SiteAppHealthCheckRecord;
   healthSummary: SiteAppHealthSummary;
+  incident: MonitoringIncidentRecord | null;
+  incidentAction: 'none' | 'opened' | 'updated' | 'recovered';
 }> {
   const existingSummary = await getApplicationHealthSummary(env, params.organizationId, params.projectId);
+  const monitorCfg = existingSummary.monitoringConfig;
 
   let chosenUrl = params.targetUrl?.trim() || '';
   let chosenSourceType: SiteAppHealthCheckRecord['sourceType'] = params.sourceType || 'manual';
   let matchedCandidate: SiteAppCandidateUrl | undefined;
 
   if (!chosenUrl) {
-    matchedCandidate = existingSummary.candidateUrls[0];
-    if (!matchedCandidate) {
-      throw new Error(
-        'No deployed Worker URL or custom domain is configured for this application yet. Deploy the application or specify a public HTTPS URL.'
+    if (monitorCfg?.targetUrl) {
+      chosenUrl = monitorCfg.targetUrl;
+      chosenSourceType = monitorCfg.sourceType;
+      matchedCandidate = existingSummary.candidateUrls.find(
+        (c) => c.url.replace(/\/+$/, '').toLowerCase() === chosenUrl.replace(/\/+$/, '').toLowerCase()
       );
+    } else {
+      matchedCandidate = existingSummary.candidateUrls[0];
+      if (!matchedCandidate) {
+        throw new Error(
+          'No deployed Worker URL or custom domain is configured for this application yet. Deploy the application or specify a public HTTPS URL.'
+        );
+      }
+      chosenUrl = matchedCandidate.url;
+      chosenSourceType = matchedCandidate.sourceType;
     }
-    chosenUrl = matchedCandidate.url;
-    chosenSourceType = matchedCandidate.sourceType;
   } else {
     matchedCandidate = existingSummary.candidateUrls.find(
       (c) => c.url.replace(/\/+$/, '').toLowerCase() === chosenUrl.replace(/\/+$/, '').toLowerCase()
@@ -2111,128 +2225,28 @@ export async function runApplicationHealthCheck(
     }
   }
 
-  const allowCustom = chosenSourceType !== 'workers_dev';
-  const validation = validateUpstreamUrl(chosenUrl, { allowCustomHttpsOrigin: allowCustom });
-  if (!validation.valid || !validation.normalizedUrl) {
-    throw new Error(validation.error || 'Target URL failed SSRF / HTTPS validation.');
-  }
-
-  const normalizedUrl = validation.normalizedUrl;
-  const parsedTarget = new URL(normalizedUrl);
-
-  // Optional domain diagnostics enrichment if a Cloudflare zone & account mapping exists
-  let dnsStatus: string | null = null;
-  let sslStatus: string | null = parsedTarget.protocol === 'https:' ? 'unverified' : 'insecure';
-  let routeStatus: string | null = null;
-  const diagnosticsDetail: Record<string, unknown> = {
-    hostname: parsedTarget.hostname,
+  const probe = await executeWebsiteHealthProbe(env, {
+    organizationId: params.organizationId,
+    projectId: params.projectId,
+    targetUrl: chosenUrl,
     sourceType: chosenSourceType,
-  };
+    expectedStatusMin: monitorCfg ? monitorCfg.expectedStatusMin : 200,
+    expectedStatusMax: monitorCfg ? monitorCfg.expectedStatusMax : 499,
+    expectedBodySubstring: monitorCfg?.expectedBodySubstring ?? null,
+    latencyDegradedMs: monitorCfg?.latencyDegradedMs ?? 2500,
+    accountId: matchedCandidate?.accountId ?? null,
+    zoneId: matchedCandidate?.zoneId ?? null,
+    mappingId: matchedCandidate?.mappingId ?? null,
+    isScheduled: false,
+    checkedBy: params.actorUserId,
+  });
 
-  if (matchedCandidate?.accountId && matchedCandidate?.zoneId) {
-    try {
-      const domReport = await runDomainHealthDiagnostics(
-        env,
-        params.organizationId,
-        matchedCandidate.accountId,
-        matchedCandidate.zoneId,
-        parsedTarget.hostname,
-        matchedCandidate.mappingId ?? undefined
-      );
-      dnsStatus = domReport.readiness.dnsConfigured;
-      routeStatus = domReport.readiness.cloudflareRouteActive;
-      const sslCheck = domReport.checks.find((c) => c.key === 'ssl');
-      if (sslCheck) {
-        sslStatus = sslCheck.status === 'healthy' ? 'active' : sslCheck.status === 'warning' ? 'pending' : sslCheck.status;
-      }
-      diagnosticsDetail.domainReadiness = domReport.readiness;
-    } catch (err) {
-      diagnosticsDetail.domainDiagnosticsError = redactSecrets(
-        err instanceof Error ? err.message : 'Domain diagnostic lookup unavailable'
-      );
-    }
-  } else if (chosenSourceType === 'workers_dev') {
-    routeStatus = 'workers_dev_active';
-  }
-
-  const startedAt = Date.now();
-  let checkStatus: 'succeeded' | 'failed' | 'unavailable' = 'unavailable';
-  let httpStatus: number | null = null;
-  let responseTimeMs: number | null = null;
-  let errorMessage: string | null = null;
-
-  try {
-    const { response } = await safeOutboundFetch(normalizedUrl, {
-      method: 'GET',
-      timeoutMs: 5000,
-      allowRedirects: false,
-      fetchImpl: env.fetchImpl,
-      dnsLookup: env.dnsLookup,
-      validateUrl: (u) => validateUpstreamUrl(u, { allowCustomHttpsOrigin: true }),
-    });
-    responseTimeMs = Math.max(1, Date.now() - startedAt);
-    httpStatus = response.status;
-
-    if (parsedTarget.protocol === 'https:' && (!sslStatus || sslStatus === 'unverified')) {
-      sslStatus = 'active';
-    }
-    if (!dnsStatus) dnsStatus = 'resolved';
-    if (!routeStatus) routeStatus = response.status < 500 ? 'active' : 'error';
-
-    if (response.status >= 200 && response.status < 500) {
-      checkStatus = 'succeeded';
-    } else {
-      checkStatus = 'failed';
-      errorMessage = `Endpoint returned HTTP ${response.status}. Check Worker logs and origin health.`;
-    }
-  } catch (err) {
-    responseTimeMs = Math.max(1, Date.now() - startedAt);
-    const rawMsg = redactSecrets(err instanceof Error ? err.message : 'Endpoint health probe could not reach target');
-    const isPolicyError =
-      typeof err === 'object' &&
-      err !== null &&
-      'code' in err &&
-      (err as { code?: unknown }).code === 'INVALID_UPSTREAM_URL';
-    if (isPolicyError) {
-      checkStatus = 'failed';
-      routeStatus = 'blocked';
-    } else {
-      checkStatus = 'unavailable';
-      if (!dnsStatus && /enotfound|dns|resolve|lookup/i.test(rawMsg)) {
-        dnsStatus = 'unresolved';
-      }
-    }
-    errorMessage = rawMsg;
-  }
-
-  const checkId = generateUuid();
-  const checkedAt = new Date().toISOString();
-
-  await env.DB.prepare(
-    `INSERT INTO application_health_checks (
-      id, organization_id, project_id, target_url, source_type, check_status,
-      http_status, response_time_ms, ssl_status, dns_status, route_status,
-      error_message, diagnostics_json, checked_by, checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      checkId,
-      params.organizationId,
-      params.projectId,
-      normalizedUrl,
-      chosenSourceType,
-      checkStatus,
-      httpStatus,
-      responseTimeMs,
-      sslStatus,
-      dnsStatus,
-      routeStatus,
-      errorMessage,
-      redactSecrets(JSON.stringify(diagnosticsDetail)).slice(0, 8000),
-      params.actorUserId,
-      checkedAt
-    )
-    .run();
+  const outcome = await recordProbeOutcomeIntoMonitorAndIncidents(env, {
+    organizationId: params.organizationId,
+    projectId: params.projectId,
+    probe,
+    actorUserId: params.actorUserId,
+  });
 
   await recordAuditLog(env, {
     organizationId: params.organizationId,
@@ -2240,37 +2254,48 @@ export async function runApplicationHealthCheck(
     action: 'site_app.health_checked',
     resourceType: 'worker_project',
     resourceId: params.projectId,
-    status: checkStatus === 'succeeded' ? 'success' : 'failure',
+    status: probe.checkStatus === 'succeeded' ? 'success' : 'failure',
     ipAddress: params.ipAddress ?? undefined,
     details: {
       projectId: params.projectId,
-      targetUrl: normalizedUrl,
+      targetUrl: probe.targetUrl,
       sourceType: chosenSourceType,
-      checkStatus,
-      httpStatus,
-      responseTimeMs,
+      checkStatus: probe.checkStatus,
+      monitoringState: probe.monitoringState,
+      httpStatus: probe.httpStatus,
+      responseTimeMs: probe.responseTimeMs,
     },
   });
 
   const insertedCheck: SiteAppHealthCheckRecord = {
-    id: checkId,
-    projectId: params.projectId,
-    targetUrl: normalizedUrl,
-    sourceType: chosenSourceType,
-    checkStatus,
-    httpStatus,
-    responseTimeMs,
-    sslStatus,
-    dnsStatus,
-    routeStatus,
-    errorMessage,
-    diagnostics: diagnosticsDetail,
+    id: probe.id,
+    projectId: probe.projectId,
+    targetUrl: probe.targetUrl,
+    sourceType: probe.sourceType,
+    checkStatus: probe.checkStatus,
+    httpStatus: probe.httpStatus,
+    responseTimeMs: probe.responseTimeMs,
+    sslStatus: probe.sslStatus,
+    dnsStatus: probe.dnsStatus,
+    routeStatus: probe.routeStatus,
+    errorMessage: probe.errorMessage,
+    diagnostics: probe.diagnostics,
+    isScheduled: false,
+    degradedReason: probe.degradedReason,
+    tlsExpiresAt: probe.tlsExpiresAt,
+    tlsIssuer: probe.tlsIssuer,
+    responseBytesRead: probe.responseBytesRead,
     checkedBy: params.actorUserId,
-    checkedAt,
+    checkedAt: probe.checkedAt,
   };
 
   const healthSummary = await getApplicationHealthSummary(env, params.organizationId, params.projectId);
-  return { check: insertedCheck, healthSummary };
+  return {
+    check: insertedCheck,
+    healthSummary,
+    incident: outcome.incident,
+    incidentAction: outcome.incidentAction,
+  };
 }
 
 function computeOnboardingStepStatuses(input: {
@@ -3141,6 +3166,8 @@ export async function getSiteAppOverview(
   app: SiteAppSummary;
   readiness: SiteAppReadinessReport;
   healthSummary: SiteAppHealthSummary;
+  monitoringConfig: ApplicationMonitoringConfigRecord | null;
+  activeIncident: MonitoringIncidentRecord | null;
   onboarding: SiteAppOnboardingSnapshot;
   activity: SiteAppActivityEvent[];
   auditIncluded: boolean;
@@ -3182,6 +3209,8 @@ export async function getSiteAppOverview(
     app,
     readiness,
     healthSummary,
+    monitoringConfig: healthSummary.monitoringConfig,
+    activeIncident: healthSummary.activeIncident,
     onboarding,
     activity: activityRes.events,
     auditIncluded: activityRes.auditIncluded,

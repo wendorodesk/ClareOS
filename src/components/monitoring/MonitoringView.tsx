@@ -4,14 +4,12 @@ import {
   AlertTriangle,
   Bell,
   Clock,
-  Copy,
   FileText,
   Gauge,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
-  Terminal,
   Trash2,
 } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api';
@@ -20,11 +18,14 @@ import type {
   AlertWebhook,
   CloudflareAccount,
   OverviewMetrics,
+  PermissionKey,
   Role,
   WorkerAnalyticsResponse,
+  WorkerProject,
   WorkerTailSession,
 } from '../../types/api';
 import { DocHelpButton } from '../DocsView';
+import type { NavTab } from '../layout/navigation';
 import { StatusIndicator } from '../StatusIndicator';
 import { Button } from '../ui/Button';
 import { Card, MetricCard } from '../ui/Card';
@@ -37,25 +38,57 @@ import { PageHeader } from '../ui/PageHeader';
 import { TableSkeleton } from '../ui/Skeleton';
 import { Tabs, type TabOption } from '../ui/Tabs';
 import { useToast } from '../ui/ToastProvider';
+import { ErrorDoctorDrawer } from './ErrorDoctorDrawer';
+import { HealthMonitorsTab } from './HealthMonitorsTab';
+import { IncidentsTab } from './IncidentsTab';
+import { LiveTailPanel } from './LiveTailPanel';
+import { UnifiedLogsTab } from './UnifiedLogsTab';
+
+export type MonitoringTab =
+  | 'monitors'
+  | 'incidents'
+  | 'logs'
+  | 'deployments'
+  | 'audit'
+  | 'sync'
+  | 'analytics'
+  | 'alerts';
 
 interface MonitoringViewProps {
   metrics: OverviewMetrics | null;
   accounts?: CloudflareAccount[];
+  projects?: WorkerProject[];
   userRole?: Role;
+  userPermissions?: PermissionKey[];
+  initialTab?: MonitoringTab;
+  initialScriptName?: string | null;
+  onNavigateTab?: (tab: NavTab) => void;
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
 }
-
-type MonitoringTab = 'deployments' | 'audit' | 'sync' | 'analytics' | 'alerts';
 
 type MonitoringConfirm =
   | { type: 'close-tail'; id: string; scriptName: string }
   | { type: 'delete-webhook'; id: string; name: string };
 
-export function MonitoringView({ metrics, accounts = [], userRole = 'developer', onOpenDoc }: MonitoringViewProps) {
+export function MonitoringView({
+  metrics,
+  accounts = [],
+  projects = [],
+  userRole = 'developer',
+  userPermissions,
+  initialTab = 'monitors',
+  initialScriptName = null,
+  onNavigateTab,
+  onOpenDoc,
+}: MonitoringViewProps) {
   const toast = useToast();
   const baseId = useId();
   const connectedAccounts = accounts.filter((a) => a.status === 'connected');
-  const [logTab, setLogTab] = useState<MonitoringTab>('deployments');
+  const [logTab, setLogTab] = useState<MonitoringTab>(initialTab);
+  const [doctorTarget, setDoctorTarget] = useState<{
+    incidentId?: string | null;
+    projectId?: string | null;
+  } | null>(null);
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activity, setActivity] = useState<{
@@ -71,7 +104,6 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
   const [analyticsHours, setAnalyticsHours] = useState(24);
   const [analytics, setAnalytics] = useState<WorkerAnalyticsResponse | null>(null);
   const [tailSessions, setTailSessions] = useState<WorkerTailSession[]>([]);
-  const [tailScriptInput, setTailScriptInput] = useState('');
   const [obsBusy, setObsBusy] = useState(false);
   const [obsFeedback, setObsFeedback] = useState<string | null>(null);
 
@@ -89,14 +121,24 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
     'worker.drift_detected',
     'proxy.unhealthy',
     'canary.auto_rollback',
+    'app.health_failed',
+    'app.health_recovered',
+    'incident.opened',
   ]);
   const [hookFeedback, setHookFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [confirmAction, setConfirmAction] = useState<MonitoringConfirm | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  const isAdmin = userRole === 'org_admin' || userRole === 'super_admin';
-  const canWrite = userRole !== 'viewer';
+  const isAdmin = userPermissions
+    ? userPermissions.includes('security.manage')
+    : userRole === 'org_admin' || userRole === 'super_admin';
+  const canWrite = userPermissions ? userPermissions.includes('monitoring.write') : userRole !== 'viewer';
+  const canUseAi = userPermissions ? userPermissions.includes('ai.use') : userRole !== 'viewer';
+
+  useEffect(() => {
+    setLogTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (!analyticsAccountId && connectedAccounts.length > 0) {
@@ -171,29 +213,6 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
       loadAlerts();
     }
   }, [logTab, loadAnalyticsAndTails, loadAlerts]);
-
-  const handleStartTail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!analyticsAccountId || !tailScriptInput.trim()) return;
-    setObsBusy(true);
-    setObsFeedback(null);
-    try {
-      await apiFetch('/api/observability/tails', {
-        method: 'POST',
-        body: JSON.stringify({
-          cloudflareAccountId: analyticsAccountId,
-          scriptName: tailScriptInput.trim(),
-        }),
-      });
-      toast.success(`Live tail started for ${tailScriptInput.trim()}.`);
-      setTailScriptInput('');
-      await loadAnalyticsAndTails();
-    } catch (err) {
-      setObsFeedback(err instanceof Error ? err.message : 'Failed to create tail session');
-    } finally {
-      setObsBusy(false);
-    }
-  };
 
   const handleCreateWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -288,10 +307,13 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
       : null;
 
   const tabs: Array<TabOption<MonitoringTab>> = [
+    { id: 'monitors', label: 'Health Monitors' },
+    { id: 'incidents', label: 'Incidents' },
+    { id: 'logs', label: 'Unified Logs' },
+    { id: 'analytics', label: 'Edge Analytics & Live Tail' },
     { id: 'deployments', label: 'Deployment & Queue Logs', badge: activity?.recentAttempts.length },
     { id: 'audit', label: 'Application Audit Logs', badge: activity?.auditLogs.length },
     { id: 'sync', label: 'Account Sync Failures', badge: activity?.syncErrors.length },
-    { id: 'analytics', label: 'Edge Analytics & Live Tail' },
     { id: 'alerts', label: 'Alerting Webhooks', badge: webhooks.length || undefined },
   ];
 
@@ -300,9 +322,9 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Governance & Security"
-        title="Monitoring & Logs"
-        description="Application audit trails, deployment queue attempts, synchronization failures, edge GraphQL analytics, and alerting webhooks."
+        eyebrow="Observability & Reliability"
+        title="Monitoring, Live Tail & Incidents"
+        description="Scheduled website health probes, automated incident diagnostics, authenticated Cloudflare Worker Live Tail streams, unified logs, and alert webhooks."
         actions={
           <>
             <DocHelpButton
@@ -374,10 +396,27 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
 
       <Card padding="none" className="overflow-hidden">
         <div className="px-4 pt-1 border-b border-zinc-200 dark:border-zinc-800">
-          <Tabs tabs={tabs} activeTab={logTab} onChange={setLogTab} ariaLabel="Monitoring log views" />
+          <Tabs tabs={tabs} activeTab={logTab} onChange={setLogTab} ariaLabel="Monitoring views" />
         </div>
 
         <div className="p-5">
+          {logTab === 'monitors' && (
+            <HealthMonitorsTab
+              projects={projects}
+              canWrite={canWrite}
+              onOpenDiagnoseProject={(pid) => setDoctorTarget({ projectId: pid })}
+            />
+          )}
+
+          {logTab === 'incidents' && (
+            <IncidentsTab
+              canWrite={canWrite}
+              onOpenDiagnoseIncident={(incId) => setDoctorTarget({ incidentId: incId })}
+            />
+          )}
+
+          {logTab === 'logs' && <UnifiedLogsTab projects={projects} />}
+
           {logTab === 'deployments' && (
             <div className="space-y-4">
               {activityLoading && !activity ? (
@@ -684,103 +723,18 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                 </div>
               )}
 
-              <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
-                      <Terminal className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
-                      <span>Cloudflare Workers Live Tail Sessions</span>
-                    </h3>
-                    <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
-                      Provision ephemeral WebSocket tail URLs directly on target Cloudflare accounts or stream via Wrangler.
-                    </p>
-                  </div>
-                  {canWrite && analyticsAccountId && (
-                    <form onSubmit={handleStartTail} className="flex flex-wrap items-center gap-2">
-                      <Input
-                        type="text"
-                        required
-                        compact
-                        mono
-                        aria-label="Worker script name to tail"
-                        value={tailScriptInput}
-                        onChange={(e) => setTailScriptInput(e.target.value)}
-                        placeholder="worker-script-name"
-                        className="w-full sm:w-52"
-                      />
-                      <Button type="submit" variant="primary" size="sm" loading={obsBusy}>
-                        Start Tail Session
-                      </Button>
-                    </form>
-                  )}
-                </div>
-
-                {tailSessions.length === 0 ? (
-                  <EmptyState
-                    icon={Terminal}
-                    title="No live tail sessions created"
-                    description="Start a live tail session above to obtain a WebSocket stream URL for console.log and exception inspection."
-                  />
-                ) : (
-                  <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
-                          <th className="py-2.5 px-3 font-medium">Script · Account</th>
-                          <th className="py-2.5 px-3 font-medium">WebSocket Tail URL</th>
-                          <th className="py-2.5 px-3 font-medium">Status / Expiry</th>
-                          <th className="py-2.5 px-3 font-medium text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
-                        {tailSessions.map((ts) => (
-                          <tr key={ts.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
-                            <td className="py-2.5 px-3">
-                              <span className="font-mono font-medium text-zinc-950 dark:text-zinc-50">{ts.script_name}</span> ·{' '}
-                              {ts.account_name}
-                            </td>
-                            <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate max-w-xs">{ts.tail_url}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(ts.tail_url);
-                                    toast.info('Copied WebSocket tail URL.');
-                                  }}
-                                  aria-label={`Copy WebSocket URL for ${ts.script_name}`}
-                                  className="p-1 hover:text-orange-600 dark:hover:text-orange-400 rounded"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <StatusIndicator status={ts.status} />
-                              <div className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                expires {formatDateTime(ts.expires_at)}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              {ts.status === 'active' && canWrite && (
-                                <Button
-                                  variant="outline"
-                                  size="xs"
-                                  onClick={() =>
-                                    setConfirmAction({ type: 'close-tail', id: ts.id, scriptName: ts.script_name })
-                                  }
-                                >
-                                  Close
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <LiveTailPanel
+                accounts={accounts}
+                projects={projects}
+                selectedAccountId={analyticsAccountId}
+                tailSessions={tailSessions}
+                canWrite={canWrite}
+                initialScriptName={initialScriptName}
+                onRefreshSessions={loadAnalyticsAndTails}
+                onRequestCloseTail={(ts) =>
+                  setConfirmAction({ type: 'close-tail', id: ts.id, scriptName: ts.script_name })
+                }
+              />
             </div>
           )}
 
@@ -848,6 +802,12 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                               'canary.auto_rollback',
                               'git.deploy_triggered',
                               'account.token_expiring',
+                              'app.health_failed',
+                              'app.health_degraded',
+                              'app.health_recovered',
+                              'incident.opened',
+                              'incident.acknowledged',
+                              'incident.resolved',
                             ]
                         ).map((ev) => {
                           const checked = newHookEvents.includes(ev);
@@ -1003,11 +963,20 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
         title={confirmAction?.type === 'close-tail' ? 'Close Live Tail Session' : 'Delete Alert Webhook'}
         message={
           confirmAction?.type === 'close-tail'
-            ? 'Closing this live tail session terminates its WebSocket URL immediately.'
+            ? 'Closing this live tail session terminates its WebSocket and SSE streams immediately.'
             : 'Deleting this webhook stops all future incident and rollback alerts to this endpoint.'
         }
         detail={confirmAction?.type === 'close-tail' ? confirmAction.scriptName : confirmAction?.name}
         confirmLabel={confirmAction?.type === 'close-tail' ? 'Close Tail Session' : 'Delete Webhook'}
+      />
+
+      <ErrorDoctorDrawer
+        open={doctorTarget !== null}
+        onClose={() => setDoctorTarget(null)}
+        incidentId={doctorTarget?.incidentId}
+        projectId={doctorTarget?.projectId}
+        canUseAi={canUseAi}
+        onNavigateTab={onNavigateTab}
       />
     </div>
   );

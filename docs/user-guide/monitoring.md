@@ -1,50 +1,76 @@
-# Monitoring & Alerting
+# Monitoring, Live Tail & Incident Diagnostics
 
-The **Governance & Security → Monitoring & Alerts** view combines platform deployment telemetry, Cloudflare GraphQL Edge Analytics, ephemeral Workers Live Tail sessions, and outbound Alerting Webhooks.
+The **Monitoring & Logs** workspace (`MonitoringView`) unifies scheduled website health checks, automated incident tracking with deduplication and recovery, Cloudflare GraphQL Edge Analytics, authenticated browser Live Tail streams, unified operational logs, deterministic Error Doctor diagnostics, and alerting webhooks.
 
 ---
 
 ## 1. KPI Summary Strip
 
-At the top of **Monitoring & Logs**, ClareOS computes organization-wide totals:
+At the top of **Monitoring, Live Tail & Incidents**, ClareOS displays organization-wide deployment reliability indicators:
 - **Deployment Success Rate**: Percentage of recorded deployments with status `Success`.
-- **Queue Retry Attempts**: Total deployment attempts currently/historically recorded in `Retrying`.
+- **Queue Retry Attempts**: Total deployment attempts currently or historically recorded in `Retrying`.
 - **Sync Errors**: Connected Cloudflare accounts currently in error or expired state.
-- **Average Duration**: Mean upload/deployment latency (`avgDurationMs`) across completed jobs.
+- **Average Duration**: Mean upload/deployment latency (`avgDurationMs`) across completed runs.
 
 ---
 
-## 2. Edge Analytics & Live Tail Tab
+## 2. Scheduled Website Health Monitoring (`Health Monitors` Tab)
 
-Query live Worker runtime metrics (`GET /api/observability/analytics`) and provision WebSocket tailing (`src/worker/routes/observability.ts`):
+Configure periodic HTTPS health checks per application (`GET/PUT /api/monitoring/monitors`, `PUT /api/sites-apps/:projectId/monitoring`, `POST /api/monitoring/monitors/run-scheduled`):
 
-- **Account & Script Filter**: Select a connected Cloudflare account, optionally enter a `scriptName`, and choose a lookback window (`6h`, `24h`, `72h`, or `7 days`; API clamps `hours` to `1–168`).
-- **Metrics Shown**: Edge Requests, Edge Error Rate %, CPU P99 (microseconds), plus correlated ClareOS Proxy Gateway requests and average proxy latency from `worker_proxy_logs`.
-- **Hourly Breakdown Table**: Displays up to 24 hourly buckets with Script, Requests, Errors, and CPU P50/P99.
-- **Cloudflare Workers Live Tail Sessions**:
-  - Requires `monitoring.write` and a script name (`^[a-z0-9-]+$`).
-  - Provisions an ephemeral Cloudflare tail session (`POST /api/observability/tails`) returning a `wss://` WebSocket tail URL with expiration timestamp.
-  - Copy the WebSocket URL to connect with a WebSocket client or close active sessions cleanly (`DELETE /api/observability/tails/:id`).
-
-> **Verification Note:** GraphQL analytics and Live Tail URL creation require a live connected Cloudflare token with `Account Analytics: Read` and `Workers Tail: Edit` (`UNVERIFIED` against live Cloudflare in offline tests).
+- **Safe Intervals & Bounded Execution**: Intervals range from `60` to `86400` seconds (default `300s`). Scheduled sweeps enforce atomic D1 anti-overlap locks (`lock_id`, `lock_until`), a per-organization fairness cap (`5`), and bounded batch sizes (`20` monitors per sweep).
+- **SSRF & Redirect Validation**: Every probe validates hostname and DNS resolution against private, loopback, link-local, carrier-grade NAT, and metadata ranges, and revalidates every redirect hop (`maxRedirects: 3`) with a `6s` timeout and `64 KiB` response read cap.
+- **Checks Performed**:
+  - HTTP status range (`expectedStatusMin`–`expectedStatusMax`)
+  - Optional case-sensitive response substring match (`expectedBodySubstring`)
+  - Response latency threshold (`latencyDegradedMs`, default `3000ms`)
+  - TLS certificate expiry and issuer inspection via `node:tls` when running in Node (marked `unverified` in runtimes without raw TLS sockets)
+- **Distinct Monitoring States**:
+  - `healthy`: Endpoint reachable, status & body checks passed, TLS healthy, latency within threshold.
+  - `degraded`: Endpoint reachable, but latency exceeds threshold or TLS expires within 14 days.
+  - `failed`: Endpoint returned unexpected HTTP status, missing body substring, or TLS invalid/expired.
+  - `unavailable`: Probe transport or DNS lookup failed / timed out (distinguished from confirmed site outages and does not trigger false failure thresholds).
+  - `not_yet_checked` / `not_configured`: Monitor not yet run or target URL missing.
 
 ---
 
-## 3. Alerting Webhooks Tab
+## 3. Incidents & Alerting (`Incidents` & `Alerting Webhooks` Tabs)
 
-Configure outbound alert notifications (`alert_webhooks` and `alert_deliveries` tables):
+Connect scheduled health results directly to deduplicated incident records (`monitoring_incidents` and `monitoring_incident_events`):
 
-- **Who Can Manage Webhooks**: Viewing webhooks/deliveries requires `monitoring.read`; creating, toggling, testing, or deleting webhooks requires **`security.manage`** (default on `org_admin` and `super_admin`) plus email verification clearance.
-- **Supported Providers**: `Slack Incoming Webhook`, `Discord Webhook`, or `Custom JSON Webhook`.
-- **Optional HMAC Signing Secret**: If a secret (`8–256` chars) is supplied, it is encrypted at rest via `ENCRYPTION_KEY` and used to sign webhook deliveries.
+- **Threshold & Deduplication Policy**: Incidents open only after `failureThreshold` (`1–10`) consecutive confirmed failures with deterministic fingerprint deduplication (`app-health:<projectId>:<targetUrl>`).
+- **Auto-Recovery**: When `recoveryThreshold` (`1–5`) consecutive healthy checks succeed, active incidents resolve automatically and record a recovery timeline event.
+- **Operator Lifecycle**: Acknowledge (`acknowledged`), mark `investigating`, add timeline notes (`POST /api/monitoring/incidents/:id/notes`), or manually `resolved` via `PATCH /api/monitoring/incidents/:id`.
+- **Honest Notification Delivery**: Dispatches configured `alert_webhooks` (`dispatchAlertEventsWithDedupe`) and optional email (`sendTransactionalEmail`). Delivery outcomes (`sent`, `failed`, `not_configured`, `skipped`) are recorded verbatim on each incident without fabricating delivery claims.
 - **Subscribable Alert Events (`ALL_ALERT_EVENTS`)**:
-  - `deployment.failed`
-  - `worker.drift_detected`
-  - `proxy.unhealthy`
-  - `canary.auto_rollback`
-  - `git.deploy_triggered`
-  - `account.token_expiring`
-- **Testing & Pause/Enable**: Use **Test** (`POST /api/observability/alerts/:id/test`) to send a synthetic test payload and inspect the recorded HTTP status code and response in **Recent Alert Deliveries**.
+  - `deployment.failed`, `worker.drift_detected`, `proxy.unhealthy`, `canary.auto_rollback`, `git.deploy_triggered`, `account.token_expiring`
+  - `app.health_failed`, `app.health_degraded`, `app.health_recovered`, `incident.opened`, `incident.acknowledged`, `incident.resolved`
+
+---
+
+## 4. Edge Analytics & Authenticated Live Tail (`Edge Analytics & Live Tail` Tab)
+
+Query Worker runtime metrics (`GET /api/observability/analytics`) and stream real-time Cloudflare Worker logs (`src/worker/routes/observability.ts`, `src/worker/services/live-tail-service.ts`):
+
+- **Server-Side SSE Proxy (`GET /api/observability/tails/:id/stream`)**: ClareOS bridges Cloudflare's ephemeral `wss://` (`trace-v1`) tail socket server-side and streams normalized, secret-redacted (`redactSecrets`) log events to the browser over cookie-authenticated Server-Sent Events (`EventSource`). Cloudflare API tokens and WebSocket credentials are never stored in `localStorage`.
+- **Operational Controls**: Enforces `monitoring.write` to start/close sessions, a concurrency cap of `3` active tail sessions per organization, duration caps (`60–1800s`), outcome filters (`all | ok | error`), in-browser pause/resume, level/text filtering, clear buffer, and bounded reconnect attempts (`<= 3`).
+
+> **Verification Note:** GraphQL analytics and Live Tail streaming against Cloudflare require a live connected Cloudflare token with `Account Analytics: Read` and `Workers Tail: Edit` (`UNVERIFIED` against live Cloudflare in offline tests).
+
+---
+
+## 5. Unified Historical Logs (`Unified Logs` Tab)
+
+Query `GET /api/monitoring/logs` across deployments, builds, proxy gateway logs, health checks, incident events, and (when the caller holds `audit.read`) workspace audit logs, filtered by source, severity, project, lookback window, and search text.
+
+---
+
+## 6. Error Doctor Diagnostics & Advisory AI
+
+Inspect any incident (`GET /api/monitoring/incidents/:id/diagnose`) or Site & App (`GET /api/sites-apps/:projectId/diagnose`) in the **Error Doctor** drawer:
+
+- **Deterministic Cross-Subsystem Analysis**: Always works without AI keys. Correlates recent health probes, deployment failures, domain diagnostics, active incidents, `security.manage`-gated security posture, and `audit.read`-gated audit events into timestamped evidence, clearly labeled Hypotheses, and deep recovery links.
+- **Optional Advisory AI Explainer (`POST /api/monitoring/incidents/:id/ai-explain`)**: Requires `ai.use`, uses secret-redacted telemetry (`redactAiPayload`) with `@google/genai` (`gemini-4-hydrogen`), enforces `ai_usage_daily` quotas, and gracefully returns `{ available: false }` when `GEMINI_API_KEY` is unconfigured or AI features are disabled.
 
 ---
 

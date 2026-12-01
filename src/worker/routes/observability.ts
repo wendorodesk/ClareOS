@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { CloudflareApiException, queryAnalyticsEngineSql } from '../../integrations/cloudflare';
-import { CloudflareApiClient } from '../cloudflare-api';
-import { generateUuid, redactSecrets } from '../crypto';
+import { redactSecrets } from '../crypto';
 import { authMiddleware, getClientIp, recordAuditLog, requirePermission, requireVerifiedEmail } from '../security';
 import {
   ALL_ALERT_EVENTS,
@@ -11,6 +10,14 @@ import {
   type AlertEventType,
 } from '../services/alerts';
 import { resolveAccountToken, type CloudflareAccountRow } from '../services/credentials';
+import {
+  closeLiveTailSession,
+  createLiveTailSession,
+  createTailSseStreamResponse,
+  listTailSessions,
+  MAX_TAIL_DURATION_SECONDS,
+  MIN_TAIL_DURATION_SECONDS,
+} from '../services/live-tail-service';
 import type { AppVariables, WorkerEnv } from '../types';
 
 const observabilityRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
@@ -18,6 +25,14 @@ const observabilityRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariab
 const createTailSchema = z.object({
   cloudflareAccountId: z.string().uuid(),
   scriptName: z.string().min(1).max(63).regex(/^[a-z0-9-]+$/),
+  projectId: z.string().uuid().nullable().optional(),
+  maxDurationSeconds: z.number().int().min(MIN_TAIL_DURATION_SECONDS).max(MAX_TAIL_DURATION_SECONDS).optional(),
+  filters: z
+    .object({
+      status: z.enum(['all', 'ok', 'error']).optional(),
+      search: z.string().max(120).optional(),
+    })
+    .optional(),
 });
 
 const ALERT_EVENT_ZOD_ENUM = z.enum([
@@ -31,6 +46,12 @@ const ALERT_EVENT_ZOD_ENUM = z.enum([
   'git.deploy_triggered',
   'git.sync_failed',
   'account.token_expiring',
+  'app.health_failed',
+  'app.health_degraded',
+  'app.health_recovered',
+  'incident.opened',
+  'incident.acknowledged',
+  'incident.resolved',
 ]);
 
 const createAlertSchema = z.object({
@@ -156,27 +177,10 @@ observabilityRoutes.get('/api/observability/analytics', authMiddleware(), requir
 
 observabilityRoutes.get('/api/observability/tails', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
   const auth = c.get('auth');
-  const nowIso = new Date().toISOString();
-
-  await c.env.DB.prepare(
-    `UPDATE worker_tail_sessions SET status = 'expired'
-     WHERE organization_id = ? AND status = 'active' AND expires_at <= ?`
-  )
-    .bind(auth.organizationId, nowIso)
-    .run();
-
-  const rows = await c.env.DB.prepare(
-    `SELECT ts.*, a.account_name, a.cf_account_id
-     FROM worker_tail_sessions ts
-     JOIN cloudflare_accounts a ON a.id = ts.cloudflare_account_id
-     WHERE ts.organization_id = ?
-     ORDER BY ts.created_at DESC
-     LIMIT 30`
-  )
-    .bind(auth.organizationId)
-    .all<Record<string, unknown>>();
-
-  return c.json({ sessions: rows.results });
+  const projectId = (c.req.query('projectId') || '').trim() || undefined;
+  const scriptName = (c.req.query('scriptName') || '').trim() || undefined;
+  const sessions = await listTailSessions(c.env, auth.organizationId, { projectId, scriptName, limit: 30 });
+  return c.json({ sessions });
 });
 
 observabilityRoutes.post('/api/observability/tails', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
@@ -187,114 +191,46 @@ observabilityRoutes.post('/api/observability/tails', authMiddleware(), requireVe
     return c.json({ error: 'Invalid tail session request', issues: parsed.error.flatten() }, 400);
   }
 
-  const account = await c.env.DB.prepare(
-    `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
-  )
-    .bind(parsed.data.cloudflareAccountId, auth.organizationId)
-    .first<CloudflareAccountRow>();
-
-  if (!account) {
-    return c.json({ error: 'Cloudflare account not found' }, 404);
-  }
-
   try {
-    const token = await resolveAccountToken(c.env, account);
-    const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });
-    const tail = await cf.createWorkerTail(token, account.cf_account_id, parsed.data.scriptName);
-
-    const id = generateUuid();
-    const now = new Date().toISOString();
-    await c.env.DB.prepare(
-      `INSERT INTO worker_tail_sessions (
-        id, organization_id, cloudflare_account_id, script_name,
-        cf_tail_id, tail_url, expires_at, status, created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`
-    )
-      .bind(
-        id,
-        auth.organizationId,
-        account.id,
-        parsed.data.scriptName,
-        tail.id,
-        tail.url,
-        tail.expires_at,
-        auth.userId,
-        now
-      )
-      .run();
-
-    await recordAuditLog(c.env, {
+    const session = await createLiveTailSession(c.env, {
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
-      action: 'tail.session_created',
-      resourceType: 'worker_tail_session',
-      resourceId: id,
-      status: 'success',
+      cloudflareAccountId: parsed.data.cloudflareAccountId,
+      scriptName: parsed.data.scriptName,
+      projectId: parsed.data.projectId ?? null,
+      maxDurationSeconds: parsed.data.maxDurationSeconds,
+      filters: parsed.data.filters,
       ipAddress: getClientIp(c),
-      details: { scriptName: parsed.data.scriptName, cfTailId: tail.id },
     });
 
-    return c.json(
-      {
-        session: {
-          id,
-          cloudflare_account_id: account.id,
-          account_name: account.account_name,
-          script_name: parsed.data.scriptName,
-          cf_tail_id: tail.id,
-          tail_url: tail.url,
-          expires_at: tail.expires_at,
-          status: 'active',
-          created_at: now,
-        },
-      },
-      201
-    );
+    return c.json({ session }, 201);
   } catch (err) {
-    return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to start live tail session') }, 400);
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Failed to start live tail session');
+    const status = /not found/i.test(msg) ? 404 : /concurrent|maximum/i.test(msg) ? 429 : 400;
+    return c.json({ error: msg }, status as 400);
   }
+});
+
+observabilityRoutes.get('/api/observability/tails/:id/stream', authMiddleware(), requirePermission('monitoring.read'), async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id') || '';
+  return createTailSseStreamResponse(c.env, auth.organizationId, id, c.req.raw.signal);
 });
 
 observabilityRoutes.delete('/api/observability/tails/:id', authMiddleware(), requireVerifiedEmail('sensitive'), requirePermission('monitoring.write'), async (c) => {
   const auth = c.get('auth');
-  const id = c.req.param('id');
+  const id = c.req.param('id') || '';
 
-  const session = await c.env.DB.prepare(
-    `SELECT ts.*, a.cf_account_id
-     FROM worker_tail_sessions ts
-     JOIN cloudflare_accounts a ON a.id = ts.cloudflare_account_id
-     WHERE ts.id = ? AND ts.organization_id = ?`
-  )
-    .bind(id, auth.organizationId)
-    .first<{
-      id: string;
-      cloudflare_account_id: string;
-      script_name: string;
-      cf_tail_id: string;
-      cf_account_id: string;
-    }>();
+  const closed = await closeLiveTailSession(c.env, {
+    organizationId: auth.organizationId,
+    actorUserId: auth.userId,
+    sessionId: id,
+    ipAddress: getClientIp(c),
+  });
 
-  if (!session) {
+  if (!closed) {
     return c.json({ error: 'Tail session not found' }, 404);
   }
-
-  const account = await c.env.DB.prepare(`SELECT * FROM cloudflare_accounts WHERE id = ?`)
-    .bind(session.cloudflare_account_id)
-    .first<CloudflareAccountRow>();
-
-  if (account) {
-    try {
-      const token = await resolveAccountToken(c.env, account);
-      const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });
-      await cf.deleteWorkerTail(token, account.cf_account_id, session.script_name, session.cf_tail_id);
-    } catch {
-      // Ignore if tail already expired on Cloudflare
-    }
-  }
-
-  await c.env.DB.prepare(`UPDATE worker_tail_sessions SET status = 'closed' WHERE id = ?`)
-    .bind(id)
-    .run();
 
   return c.json({ success: true });
 });

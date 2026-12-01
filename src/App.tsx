@@ -28,6 +28,7 @@ const VersionsView = lazy(() => import('./components/HistoryAndVersionsView').th
 const IdentitySecurityView = lazy(() => import('./components/IdentitySecurityView').then((m) => ({ default: m.IdentitySecurityView })));
 const LandingView = lazy(() => import('./components/LandingView').then((m) => ({ default: m.LandingView })));
 const MonitoringView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.MonitoringView })));
+import type { MonitoringTab } from './components/monitoring/MonitoringView';
 const SettingsView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.SettingsView })));
 const TeamView = lazy(() => import('./components/MonitoringAndTeamView').then((m) => ({ default: m.TeamView })));
 const OrganizationsView = lazy(() => import('./components/OrganizationsView').then((m) => ({ default: m.OrganizationsView })));
@@ -141,6 +142,10 @@ function AppShell() {
   const [preselectedProjectSubTab, setPreselectedProjectSubTab] = useState<
     'code' | 'wrangler' | 'bindings' | 'builds' | 'settings' | null
   >(null);
+  const [monitoringFocus, setMonitoringFocus] = useState<{
+    tab: MonitoringTab;
+    scriptName?: string | null;
+  }>({ tab: 'monitors', scriptName: null });
   const [syncingAll, setSyncingAll] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
   const [allDocs, setAllDocs] = useState<DocEntry[]>([]);
@@ -1235,6 +1240,10 @@ function AppShell() {
               onChangeExperienceMode={updateExperienceMode}
               onRefreshWorkspace={refreshWorkspace}
               onNavigateTab={navigateToTab}
+              onOpenMonitoring={(tab, scriptName) => {
+                setMonitoringFocus({ tab, scriptName: scriptName ?? null });
+                navigateToTab('monitoring');
+              }}
               onOpenProjectSection={(projId, section) => {
                 setPreselectedProjectId(projId);
                 setPreselectedProjectSubTab(section);
@@ -1310,7 +1319,17 @@ function AppShell() {
           )}
 
           {activeTab === 'monitoring' && (
-            <MonitoringView metrics={metrics} accounts={accounts} userRole={user.role} onOpenDoc={openDoc} />
+            <MonitoringView
+              metrics={metrics}
+              accounts={accounts}
+              projects={projects}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              initialTab={monitoringFocus.tab}
+              initialScriptName={monitoringFocus.scriptName}
+              onNavigateTab={navigateToTab}
+              onOpenDoc={openDoc}
+            />
           )}
 
           {activeTab === 'organizations' && (
@@ -1390,6 +1409,14 @@ function AppShell() {
         onDismiss={dismissNotification}
         onClearAll={clearAllNotifications}
         onInspect={navigateToTab}
+        onInspectNotification={(item) => {
+          if (item.category === 'incident') {
+            setMonitoringFocus({ tab: 'incidents', scriptName: null });
+          } else if (item.category === 'alert') {
+            setMonitoringFocus({ tab: 'alerts', scriptName: null });
+          }
+          navigateToTab(item.targetTab as NavTab);
+        }}
       />
     </div>
   );
