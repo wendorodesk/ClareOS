@@ -20,6 +20,8 @@ import {
   recoverPendingDeploymentOutbox,
 } from './services/deployment-engine';
 import { syncAllConnectedAccounts } from './services/inventory';
+import { evaluateActiveCanaryRollouts } from './services/canary';
+import { runScheduledProxyHealthChecks } from './services/proxy-service';
 import { cleanupExpiredAuthRecords, cleanupExpiredOperationalRecords } from './services/auth-cleanup';
 import { ensureAutoEncryptionKey, isProductionRuntime } from './security';
 import { applySecurityHeadersToHonoContext } from './security-headers';
@@ -161,10 +163,18 @@ export async function handleQueueBatch(
     const slice = batch.messages.slice(i, i + maxConcurrency);
     await Promise.all(
       slice.map(async (msg) => {
+        if (
+          !msg.body ||
+          msg.body.type !== 'deploy_worker' ||
+          typeof msg.body.deploymentId !== 'string' ||
+          typeof msg.body.organizationId !== 'string'
+        ) {
+          console.warn('[Queue Consumer] Acknowledging malformed or unknown queue message payload.');
+          msg.ack?.();
+          return;
+        }
         try {
-          if (msg.body?.type === 'deploy_worker') {
-            await processDeploymentJob(env, msg.body);
-          }
+          await processDeploymentJob(env, msg.body);
           msg.ack?.();
         } catch (err) {
           console.error('[Queue Consumer Error]', redactSecrets(err instanceof Error ? err.message : String(err)));
@@ -175,10 +185,31 @@ export async function handleQueueBatch(
   }
 }
 
-export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
+export interface ScheduledSyncSummary {
+  accountSyncOk: boolean;
+  authCleanupOk: boolean;
+  operationalCleanupOk: boolean;
+  leaseRecoveryOk: boolean;
+  outboxRecoveryOk: boolean;
+  canaryEvaluation: Awaited<ReturnType<typeof evaluateActiveCanaryRollouts>> | null;
+  proxyHealthChecks: Awaited<ReturnType<typeof runScheduledProxyHealthChecks>> | null;
+}
+
+export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSyncSummary> {
   await ensureAutoEncryptionKey(env);
+  const summary: ScheduledSyncSummary = {
+    accountSyncOk: false,
+    authCleanupOk: false,
+    operationalCleanupOk: false,
+    leaseRecoveryOk: false,
+    outboxRecoveryOk: false,
+    canaryEvaluation: null,
+    proxyHealthChecks: null,
+  };
+
   try {
     await syncAllConnectedAccounts(env);
+    summary.accountSyncOk = true;
   } catch (err) {
     console.error(
       '[Scheduled Account Sync Error]',
@@ -187,6 +218,7 @@ export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
   }
   try {
     await cleanupExpiredAuthRecords(env);
+    summary.authCleanupOk = true;
   } catch (err) {
     console.error(
       '[Scheduled Auth Cleanup Error]',
@@ -195,6 +227,7 @@ export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
   }
   try {
     await cleanupExpiredOperationalRecords(env);
+    summary.operationalCleanupOk = true;
   } catch (err) {
     console.error(
       '[Scheduled Operational Cleanup Error]',
@@ -203,6 +236,7 @@ export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
   }
   try {
     await recoverExpiredDeploymentLeases(env);
+    summary.leaseRecoveryOk = true;
   } catch (err) {
     console.error(
       '[Scheduled Lease Recovery Error]',
@@ -211,10 +245,33 @@ export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
   }
   try {
     await recoverPendingDeploymentOutbox(env);
+    summary.outboxRecoveryOk = true;
   } catch (err) {
     console.error(
       '[Scheduled Outbox Recovery Error]',
       redactSecrets(err instanceof Error ? err.message : String(err))
     );
   }
+  try {
+    summary.canaryEvaluation = await evaluateActiveCanaryRollouts(env);
+  } catch (err) {
+    console.error(
+      '[Scheduled Canary Evaluation Error]',
+      redactSecrets(err instanceof Error ? err.message : String(err))
+    );
+  }
+  try {
+    summary.proxyHealthChecks = await runScheduledProxyHealthChecks(env);
+  } catch (err) {
+    console.error(
+      '[Scheduled Proxy Health Check Error]',
+      redactSecrets(err instanceof Error ? err.message : String(err))
+    );
+  }
+
+  return summary;
+}
+
+export async function handleScheduledSync(env: WorkerEnv): Promise<void> {
+  await runScheduledSyncTasks(env);
 }

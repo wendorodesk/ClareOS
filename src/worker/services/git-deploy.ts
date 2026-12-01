@@ -1,8 +1,9 @@
 import { encryptSecret, generateSecureToken, generateUuid, redactSecrets, verifyHmacSha256Hex } from '../crypto';
-import { decryptSecretWithEnv, getEncryptionKey } from '../security';
+import { ZipValidationError, decryptSecretWithEnv, getEncryptionKey } from '../security';
 import type { WorkerEnv } from '../types';
 import { dispatchAlertEvent } from './alerts';
-import { createDeploymentBatch } from './deployment-engine';
+import { createDeploymentBatch, runDeploymentPreflight } from './deployment-engine';
+import { ArchiveLimitExceededError, GitSyncError, syncProjectFilesFromGithub } from './git-source';
 
 export interface GitTriggerRow {
   id: string;
@@ -18,11 +19,16 @@ export interface GitTriggerRow {
   webhook_token: string;
   encrypted_webhook_secret: string;
   webhook_secret_iv: string;
+  encrypted_github_token?: string | null;
+  github_token_iv?: string | null;
   key_version: string;
   enabled: number;
   last_triggered_at: string | null;
   last_commit_sha: string | null;
   last_batch_id: string | null;
+  last_sync_status?: string | null;
+  last_sync_error?: string | null;
+  last_synced_at?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -51,10 +57,14 @@ export function sanitizeGitTrigger(row: GitTriggerRow & { project_name?: string;
     webhookToken: row.webhook_token,
     webhookPath: `/api/webhooks/git/${row.webhook_token}`,
     secretConfigured: Boolean(row.encrypted_webhook_secret),
+    githubTokenConfigured: Boolean(row.encrypted_github_token && row.github_token_iv),
     enabled: row.enabled === 1,
     lastTriggeredAt: row.last_triggered_at,
     lastCommitSha: row.last_commit_sha,
     lastBatchId: row.last_batch_id,
+    lastSyncStatus: row.last_sync_status ?? null,
+    lastSyncError: row.last_sync_error ?? null,
+    lastSyncedAt: row.last_synced_at ?? null,
     deliveryCount: Number(row.delivery_count ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -174,6 +184,7 @@ export async function createGitTrigger(
     targetAccountIds: string[];
     scriptNameOverride?: string | null;
     webhookSecret?: string;
+    githubToken?: string | null;
   }
 ) {
   const project = await env.DB.prepare(
@@ -204,7 +215,11 @@ export async function createGitTrigger(
   const rawSecret = (params.webhookSecret && params.webhookSecret.trim()) || generateSecureToken(24);
   const webhookToken = generateSecureToken(20);
   const keyVersion = env.ENCRYPTION_KEY_VERSION || 'v1';
-  const encrypted = await encryptSecret(rawSecret, getEncryptionKey(env), keyVersion);
+  const encKey = getEncryptionKey(env);
+  const encrypted = await encryptSecret(rawSecret, encKey, keyVersion);
+
+  const trimmedGhToken = params.githubToken?.trim() || '';
+  const encryptedGh = trimmedGhToken ? await encryptSecret(trimmedGhToken, encKey, keyVersion) : null;
 
   const id = generateUuid();
   const now = new Date().toISOString();
@@ -213,9 +228,10 @@ export async function createGitTrigger(
     `INSERT INTO project_git_triggers (
       id, organization_id, project_id, provider, repo_full_name, branch_pattern,
       environment_name, deploy_mode, target_account_ids_json, script_name_override,
-      webhook_token, encrypted_webhook_secret, webhook_secret_iv, key_version,
+      webhook_token, encrypted_webhook_secret, webhook_secret_iv,
+      encrypted_github_token, github_token_iv, key_version,
       enabled, created_by, created_at, updated_at
-    ) VALUES (?, ?, ?, 'github', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+    ) VALUES (?, ?, ?, 'github', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
   )
     .bind(
       id,
@@ -230,6 +246,8 @@ export async function createGitTrigger(
       webhookToken,
       encrypted.ciphertext,
       encrypted.iv,
+      encryptedGh?.ciphertext ?? null,
+      encryptedGh?.iv ?? null,
       keyVersion,
       params.userId,
       now,
@@ -264,6 +282,7 @@ export async function updateGitTrigger(
     targetAccountIds?: string[];
     scriptNameOverride?: string | null;
     rotateSecret?: boolean;
+    githubToken?: string | null;
   }
 ) {
   const existing = await env.DB.prepare(
@@ -279,12 +298,27 @@ export async function updateGitTrigger(
   let newSecretPlain: string | undefined;
   let encCipher = existing.encrypted_webhook_secret;
   let encIv = existing.webhook_secret_iv;
+  const keyVersion = env.ENCRYPTION_KEY_VERSION || 'v1';
 
   if (params.rotateSecret) {
     newSecretPlain = generateSecureToken(24);
-    const enc = await encryptSecret(newSecretPlain, getEncryptionKey(env), env.ENCRYPTION_KEY_VERSION || 'v1');
+    const enc = await encryptSecret(newSecretPlain, getEncryptionKey(env), keyVersion);
     encCipher = enc.ciphertext;
     encIv = enc.iv;
+  }
+
+  let ghTokenCipher = existing.encrypted_github_token ?? null;
+  let ghTokenIv = existing.github_token_iv ?? null;
+  if (params.githubToken !== undefined) {
+    const trimmed = params.githubToken?.trim() || '';
+    if (!trimmed) {
+      ghTokenCipher = null;
+      ghTokenIv = null;
+    } else {
+      const encGh = await encryptSecret(trimmed, getEncryptionKey(env), keyVersion);
+      ghTokenCipher = encGh.ciphertext;
+      ghTokenIv = encGh.iv;
+    }
   }
 
   const now = new Date().toISOString();
@@ -298,6 +332,8 @@ export async function updateGitTrigger(
       script_name_override = ?,
       encrypted_webhook_secret = ?,
       webhook_secret_iv = ?,
+      encrypted_github_token = ?,
+      github_token_iv = ?,
       updated_at = ?
      WHERE id = ? AND organization_id = ?`
   )
@@ -310,6 +346,8 @@ export async function updateGitTrigger(
       params.scriptNameOverride === undefined ? existing.script_name_override : params.scriptNameOverride,
       encCipher,
       encIv,
+      ghTokenCipher,
+      ghTokenIv,
       now,
       params.triggerId,
       params.organizationId
@@ -364,6 +402,8 @@ async function recordGitDelivery(
     pusher?: string | null;
     status: 'triggered' | 'ignored' | 'rejected' | 'failed';
     batchId?: string | null;
+    syncedFilesCount?: number | null;
+    revisionId?: string | null;
     errorMessage?: string | null;
     httpStatus?: number;
     outcomeBody?: Record<string, unknown>;
@@ -380,6 +420,8 @@ async function recordGitDelivery(
         pusher = ?,
         status = ?,
         batch_id = ?,
+        synced_files_count = ?,
+        revision_id = ?,
         error_message = ?,
         http_status = ?,
         outcome_json = ?
@@ -393,6 +435,8 @@ async function recordGitDelivery(
         params.pusher ?? null,
         params.status,
         params.batchId ?? null,
+        params.syncedFilesCount ?? null,
+        params.revisionId ?? null,
         params.errorMessage ?? null,
         params.httpStatus ?? null,
         outcomeJson,
@@ -405,9 +449,9 @@ async function recordGitDelivery(
   await env.DB.prepare(
     `INSERT INTO git_webhook_deliveries (
       id, organization_id, trigger_id, delivery_id, event_type,
-      branch, commit_sha, commit_message, pusher, status, batch_id, error_message,
-      http_status, outcome_json, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      branch, commit_sha, commit_message, pusher, status, batch_id,
+      synced_files_count, revision_id, error_message, http_status, outcome_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       generateUuid(),
@@ -421,6 +465,8 @@ async function recordGitDelivery(
       params.pusher ?? null,
       params.status,
       params.batchId ?? null,
+      params.syncedFilesCount ?? null,
+      params.revisionId ?? null,
       params.errorMessage ?? null,
       params.httpStatus ?? null,
       outcomeJson,
@@ -738,6 +784,7 @@ export async function executeGitTriggerDeployment(
     commitMessage?: string | null;
     pusher?: string | null;
     overrideUserId?: string;
+    syncSource?: boolean;
   }
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
   let targetAccountIds: string[] = [];
@@ -768,10 +815,10 @@ export async function executeGitTriggerDeployment(
   }
 
   const project = await env.DB.prepare(
-    `SELECT id, name, slug FROM worker_projects WHERE id = ? AND organization_id = ?`
+    `SELECT id, name, slug, main_module FROM worker_projects WHERE id = ? AND organization_id = ?`
   )
     .bind(trigger.project_id, trigger.organization_id)
-    .first<{ id: string; name: string; slug: string }>();
+    .first<{ id: string; name: string; slug: string; main_module: string }>();
 
   if (!project) {
     const body = { error: 'Linked worker project no longer exists' };
@@ -796,12 +843,112 @@ export async function executeGitTriggerDeployment(
   const targetScriptName = trigger.script_name_override || project.slug;
   const actorUserId = meta.overrideUserId || (await resolveTriggerActorUserId(env, trigger));
   const shortSha = meta.commitSha ? meta.commitSha.slice(0, 7) : 'manual';
+  const shouldSyncSource =
+    meta.syncSource === true ||
+    meta.eventType === 'push' ||
+    Boolean(meta.commitSha && meta.commitSha !== 'manual-dispatch');
+
+  let syncedFilesCount: number | null = null;
+
+  if (shouldSyncSource) {
+    const syncRef = meta.commitSha && meta.commitSha !== 'manual-dispatch' ? meta.commitSha : meta.branch;
+    try {
+      let githubToken: string | null = null;
+      if (trigger.encrypted_github_token && trigger.github_token_iv) {
+        githubToken = await decryptSecretWithEnv(trigger.encrypted_github_token, trigger.github_token_iv, env);
+      }
+
+      const syncRes = await syncProjectFilesFromGithub(env, {
+        organizationId: trigger.organization_id,
+        projectId: trigger.project_id,
+        mainModule: project.main_module,
+        repoFullName: trigger.repo_full_name,
+        ref: syncRef,
+        githubToken,
+        pruneDeletedGitFiles: true,
+        validateAgainstMainModule: true,
+        managedSource: 'git',
+      });
+      syncedFilesCount = syncRes.syncedCount;
+    } catch (err) {
+      const msg = redactSecrets(err instanceof Error ? err.message : 'Git commit synchronization failed');
+      const status =
+        err instanceof ArchiveLimitExceededError || err instanceof ZipValidationError
+          ? err.status
+          : err instanceof GitSyncError
+            ? err.httpStatus
+            : 400;
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        `UPDATE project_git_triggers SET
+          last_sync_status = 'failed',
+          last_sync_error = ?,
+          updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(msg, now, trigger.id)
+        .run();
+
+      const body = { error: msg, syncFailed: true };
+      await recordGitDelivery(env, {
+        claimedRowId: meta.claimedRowId,
+        organizationId: trigger.organization_id,
+        triggerId: trigger.id,
+        deliveryId: meta.deliveryId,
+        eventType: meta.eventType,
+        branch: meta.branch,
+        commitSha: meta.commitSha,
+        commitMessage: meta.commitMessage,
+        pusher: meta.pusher,
+        status: 'failed',
+        errorMessage: msg,
+        httpStatus: status,
+        outcomeBody: body,
+      });
+
+      await dispatchAlertEvent(env, {
+        organizationId: trigger.organization_id,
+        eventType: 'git.sync_failed',
+        severity: 'critical',
+        title: `Git Source Sync Failed: ${project.name}`,
+        summary: `Failed to sync ${trigger.repo_full_name} (${meta.branch}@${shortSha}); deployment aborted cleanly without altering live project files.`,
+        details: {
+          project: project.name,
+          repo: trigger.repo_full_name,
+          branch: meta.branch,
+          commitSha: meta.commitSha ?? null,
+          error: msg,
+        },
+      });
+
+      return { httpStatus: status, body };
+    }
+  }
+
   const batchIdempotencyKey =
     meta.deliveryId && meta.eventType === 'push'
       ? `gh-${trigger.id.slice(0, 8)}-${meta.deliveryId.replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 80)}`
       : undefined;
 
   try {
+    if (shouldSyncSource) {
+      const scriptOverrides = Object.fromEntries(targetAccountIds.map((id) => [id, targetScriptName]));
+      const preflight = await runDeploymentPreflight(env, {
+        organizationId: trigger.organization_id,
+        projectId: trigger.project_id,
+        environmentName: trigger.environment_name,
+        accountIds: targetAccountIds,
+        scriptOverrides,
+      });
+      if (!preflight.ready) {
+        const failedChecks = preflight.checks.filter((c) => c.status === 'fail').map((c) => c.detail);
+        const blockedTargets = preflight.targets.filter((t) => !t.ready && t.issue).map((t) => t.issue);
+        const detail = [...failedChecks, ...blockedTargets].join(' ') || 'Deployment preflight failed';
+        throw new GitSyncError(`Git preflight check failed: ${detail}`, 400);
+      }
+    }
+
     const batch = await createDeploymentBatch(env, {
       organizationId: trigger.organization_id,
       userId: actorUserId,
@@ -822,10 +969,23 @@ export async function executeGitTriggerDeployment(
         last_triggered_at = ?,
         last_commit_sha = ?,
         last_batch_id = ?,
+        last_sync_status = CASE WHEN ? = 1 THEN 'synced' ELSE last_sync_status END,
+        last_sync_error = CASE WHEN ? = 1 THEN NULL ELSE last_sync_error END,
+        last_synced_at = CASE WHEN ? = 1 THEN ? ELSE last_synced_at END,
         updated_at = ?
        WHERE id = ?`
     )
-      .bind(now, meta.commitSha ?? null, batch.batchId, now, trigger.id)
+      .bind(
+        now,
+        meta.commitSha ?? null,
+        batch.batchId,
+        shouldSyncSource ? 1 : 0,
+        shouldSyncSource ? 1 : 0,
+        shouldSyncSource ? 1 : 0,
+        now,
+        now,
+        trigger.id
+      )
       .run();
 
     const body = {
@@ -834,6 +994,7 @@ export async function executeGitTriggerDeployment(
       batchId: batch.batchId,
       deploymentIds: batch.deploymentIds,
       revisionId: batch.revisionId,
+      syncedFilesCount,
     };
 
     await recordGitDelivery(env, {
@@ -848,6 +1009,8 @@ export async function executeGitTriggerDeployment(
       pusher: meta.pusher,
       status: 'triggered',
       batchId: batch.batchId,
+      syncedFilesCount,
+      revisionId: batch.revisionId,
       httpStatus: 202,
       outcomeBody: body,
     });
@@ -863,6 +1026,8 @@ export async function executeGitTriggerDeployment(
         repo: trigger.repo_full_name,
         branch: meta.branch,
         batchId: batch.batchId,
+        syncedFilesCount,
+        revisionId: batch.revisionId,
       },
     });
 
@@ -870,6 +1035,14 @@ export async function executeGitTriggerDeployment(
   } catch (err) {
     const msg = redactSecrets(err instanceof Error ? err.message : 'Git auto-deploy failed');
     const body = { error: msg };
+    const now = new Date().toISOString();
+    if (shouldSyncSource) {
+      await env.DB.prepare(
+        `UPDATE project_git_triggers SET last_sync_status = 'failed', last_sync_error = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(msg, now, trigger.id)
+        .run();
+    }
     await recordGitDelivery(env, {
       claimedRowId: meta.claimedRowId,
       organizationId: trigger.organization_id,
@@ -881,6 +1054,7 @@ export async function executeGitTriggerDeployment(
       commitMessage: meta.commitMessage,
       pusher: meta.pusher,
       status: 'failed',
+      syncedFilesCount,
       errorMessage: msg,
       httpStatus: 400,
       outcomeBody: body,

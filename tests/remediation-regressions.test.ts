@@ -379,7 +379,7 @@ describe('Master Remediation Regression Suite', () => {
     expect(wranglerCheck.hasD1).toBe(true);
     expect(wranglerCheck.hasKv).toBe(true);
     expect(wranglerCheck.databaseName).toBe('clareos-db');
-    expect(wranglerCheck.r2Enabled).toBe(false);
+    expect(wranglerCheck.r2Enabled).toBe(true);
     expect(wranglerCheck.queuesEnabled).toBe(false);
 
     const sbom = buildCycloneDxSbom(process.cwd());

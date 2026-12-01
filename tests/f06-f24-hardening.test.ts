@@ -245,8 +245,23 @@ describe('F-06 through F-24 Security & Reliability Hardening Suite', () => {
   // F-08 & F-09: Atomic GitHub Webhook Deduplication, Size Cap & Rate Limits
   // =========================================================================
   it('F-08 deduplicates concurrent webhook deliveries atomically and verifies signature before claiming delivery_id', async () => {
-    const ctx = createTestEnv(createCfMockFetch());
+    const baseMock = createCfMockFetch();
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('https://api.github.com/repos/') && url.includes('/zipball/')) {
+        const zip = new JSZip();
+        zip.file('acme-edge-worker-aaa/src/index.ts', 'export default { fetch: () => new Response("ok") };');
+        const bytes = await zip.generateAsync({ type: 'uint8array' });
+        return new Response(bytes.buffer as ArrayBuffer, {
+          status: 200,
+          headers: { 'Content-Type': 'application/zip' },
+        });
+      }
+      return baseMock(input, init);
+    };
+    const ctx = createTestEnv(mockFetch);
     cleanups.push(ctx.cleanup);
+    ctx.env.dnsLookup = async () => [{ address: '140.82.121.6', family: 4 }];
     const { user, accountId, projectId } = await setupVerifiedProjectAndAccount(ctx);
 
     const triggerRes = await ctx.app.fetch(

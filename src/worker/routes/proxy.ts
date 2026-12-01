@@ -874,6 +874,7 @@ proxyRoutes.post('/api/proxy/mappings/:id/test', authMiddleware(), requireVerifi
       path: z.string().max(200).optional(),
       method: z.enum(['GET', 'HEAD', 'POST']).optional(),
       testE2EForward: z.boolean().optional(),
+      testPublicEdge: z.boolean().optional(),
     })
     .safeParse(body);
 

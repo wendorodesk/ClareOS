@@ -16,14 +16,8 @@ import {
   CloudflareApiClient,
   CloudflareApiException,
 } from '../cloudflare-api';
-import {
-  encryptSecret,
-  generatePkcePair,
-  generateSecureToken,
-  generateUuid,
-  redactSecrets,
-  sha256Hex,
-} from '../crypto';
+import { sha256Hex, redactSecrets, generateUuid, generateSecureToken, generatePkcePair, encryptSecret } from '../crypto';
+import { ensureD1SchemaBootstrapped } from '../d1-bootstrap';
 import {
   authMiddleware,
   checkRateLimit,
@@ -37,7 +31,7 @@ import {
 } from '../security';
 import { setNoncedHtmlSecurityHeaders } from '../security-headers';
 import { getAllowedHosts, isHostAllowed, resolveCanonicalAppBaseUrl } from '../trusted-proxy';
-import type { AppVariables, D1DatabaseLike, WorkerEnv } from '../types';
+import type { AppVariables, WorkerEnv } from '../types';
 
 const cloudflareIntegrationsRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
 
@@ -81,75 +75,11 @@ interface AuthorizedAccountSummary {
   type: string | null;
 }
 
-const ensuredSchemaDbs = new WeakSet<object>();
-
 async function ensureCloudflareIntegrationTables(env: WorkerEnv): Promise<void> {
-  if (env.DISABLE_RUNTIME_MIGRATIONS === 'true' || !env.DB) return;
-  if (ensuredSchemaDbs.has(env.DB as object)) return;
-
-  const db: D1DatabaseLike = env.DB;
-  const check = await db
-    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cloudflare_oauth_connections'`)
-    .first<{ name: string }>()
-    .catch(() => null);
-
-  if (check?.name === 'cloudflare_oauth_connections') {
-    ensuredSchemaDbs.add(env.DB as object);
-    return;
-  }
-
-  await db
-    .prepare(
-      `CREATE TABLE IF NOT EXISTS cloudflare_oauth_connections (
-        id TEXT PRIMARY KEY,
-        organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        provider TEXT NOT NULL DEFAULT 'cloudflare',
-        auth_method TEXT NOT NULL DEFAULT 'pkce_public',
-        status TEXT NOT NULL CHECK (status IN ('connected', 'expired', 'revoked', 'disconnected', 'error')) DEFAULT 'connected',
-        status_message TEXT,
-        subject_id TEXT,
-        subject_email TEXT,
-        subject_name TEXT,
-        requested_scopes_json TEXT NOT NULL DEFAULT '[]',
-        granted_scopes_json TEXT NOT NULL DEFAULT '[]',
-        requested_features_json TEXT NOT NULL DEFAULT '[]',
-        authorized_account_ids_json TEXT NOT NULL DEFAULT '[]',
-        authorized_accounts_json TEXT NOT NULL DEFAULT '[]',
-        encrypted_access_token TEXT,
-        access_token_iv TEXT,
-        encrypted_refresh_token TEXT,
-        refresh_token_iv TEXT,
-        key_version TEXT NOT NULL DEFAULT 'v1',
-        token_expires_at TEXT,
-        redirect_uri TEXT,
-        connected_at TEXT NOT NULL,
-        last_synced_at TEXT,
-        last_refreshed_at TEXT,
-        revoked_at TEXT,
-        disconnected_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`
-    )
-    .run();
-
-  const addColIfMissing = async (table: string, col: string, def: string) => {
-    const cols = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
-    if (!cols.results.some((c) => c.name === col)) {
-      await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${def}`).run();
-    }
-  };
-
-  await addColIfMissing('oauth_states', 'flow_source', "flow_source TEXT NOT NULL DEFAULT 'accounts'");
-  await addColIfMissing('oauth_states', 'requested_features_json', "requested_features_json TEXT NOT NULL DEFAULT '[]'");
-  await addColIfMissing('oauth_states', 'select_accounts', 'select_accounts INTEGER NOT NULL DEFAULT 0');
-  await addColIfMissing('oauth_states', 'response_mode', "response_mode TEXT NOT NULL DEFAULT 'popup'");
-  await addColIfMissing('oauth_states', 'target_connection_id', 'target_connection_id TEXT');
-  await addColIfMissing('cloudflare_accounts', 'oauth_connection_id', 'oauth_connection_id TEXT');
-  await addColIfMissing('cloudflare_accounts', 'authorized_features_json', "authorized_features_json TEXT NOT NULL DEFAULT '[]'");
-
-  ensuredSchemaDbs.add(env.DB as object);
+  if (!env.DB) return;
+  await ensureD1SchemaBootstrapped(env.DB, {
+    disableRuntimeMutations: env.DISABLE_RUNTIME_MIGRATIONS === 'true',
+  });
 }
 
 function getOAuthClientCredentials(env: WorkerEnv) {

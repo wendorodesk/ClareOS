@@ -93,6 +93,16 @@ function appendLog(existingJson: string, level: LogEntry['level'], message: stri
   return JSON.stringify(list);
 }
 
+export type DeploymentDispatchMode = 'durable' | 'non_durable' | 'misconfigured';
+
+export function resolveDeploymentDispatchMode(env: WorkerEnv): DeploymentDispatchMode {
+  if (env.DEPLOY_QUEUE) return 'durable';
+  if (!isProductionRuntime(env) || env.ALLOW_NON_DURABLE_QUEUE === 'true') {
+    return 'non_durable';
+  }
+  return 'misconfigured';
+}
+
 /**
  * Dispatches a deployment job to Cloudflare Queues when bound.
  * In production, fails loudly unless ALLOW_NON_DURABLE_QUEUE=true is explicitly set,
@@ -120,7 +130,14 @@ async function dispatchDeploymentJob(
   };
 
   if (env.waitUntil) {
-    env.waitUntil(runJob());
+    env.waitUntil(
+      runJob().catch((err) => {
+        console.error(
+          '[Non-Durable Deployment Dispatch Error]',
+          redactSecrets(err instanceof Error ? err.message : String(err))
+        );
+      })
+    );
   } else {
     await runJob();
   }
@@ -928,12 +945,20 @@ export async function processDeploymentJob(
     );
 
     const nextLeaseIso = new Date(Date.now() + DEPLOYMENT_LEASE_DURATION_MS).toISOString();
-    await env.DB.prepare(
+    const runStartRes = await env.DB.prepare(
       `UPDATE deployments SET status = 'Running', lease_expires_at = ?, logs_json = ?, updated_at = ?
        WHERE id = ? AND lease_owner = ?`
     )
       .bind(nextLeaseIso, logsJson, new Date().toISOString(), job.id, leaseOwner)
       .run();
+    if (Number(runStartRes.meta?.changes ?? 0) === 0) {
+      const refreshed = await env.DB.prepare(
+        `SELECT status FROM deployments WHERE id = ? AND organization_id = ?`
+      )
+        .bind(job.id, job.organization_id)
+        .first<{ status: DeploymentStatus }>();
+      return { finalStatus: refreshed?.status ?? 'Validating' };
+    }
 
     const uploadResult = await cf.uploadWorkerModule(
       token,
@@ -1048,7 +1073,7 @@ export async function processDeploymentJob(
       workersDevUrl,
     });
 
-    await env.DB.prepare(
+    const successRes = await env.DB.prepare(
       `UPDATE deployments SET
         status = 'Success',
         queue_status = 'completed',
@@ -1065,7 +1090,7 @@ export async function processDeploymentJob(
         logs_json = ?,
         completed_at = ?,
         updated_at = ?
-      WHERE id = ?`
+      WHERE id = ? AND lease_owner = ?`
     )
       .bind(
         cfVersionId,
@@ -1076,9 +1101,19 @@ export async function processDeploymentJob(
         logsJson,
         completedAt,
         completedAt,
-        job.id
+        job.id,
+        leaseOwner
       )
       .run();
+
+    if (Number(successRes.meta?.changes ?? 0) === 0) {
+      const refreshed = await env.DB.prepare(
+        `SELECT status FROM deployments WHERE id = ? AND organization_id = ?`
+      )
+        .bind(job.id, job.organization_id)
+        .first<{ status: DeploymentStatus }>();
+      return { finalStatus: refreshed?.status ?? 'Validating' };
+    }
 
     await env.DB.prepare(
       `UPDATE deployment_attempts SET
@@ -1217,7 +1252,7 @@ export async function processDeploymentJob(
         `Attempt #${attemptNumber} failed (${errorMsg}). Retrying in ${backoffSec}s...`
       );
 
-      await env.DB.prepare(
+      const retryRes = await env.DB.prepare(
         `UPDATE deployments SET
           status = 'Retrying',
           queue_status = 'retrying',
@@ -1230,10 +1265,19 @@ export async function processDeploymentJob(
           duration_ms = ?,
           logs_json = ?,
           updated_at = ?
-        WHERE id = ?`
+        WHERE id = ? AND lease_owner = ?`
       )
-        .bind(completedAt, nextRetryIso, cfCode, errorMsg, durationMs, logsJson, completedAt, job.id)
+        .bind(completedAt, nextRetryIso, cfCode, errorMsg, durationMs, logsJson, completedAt, job.id, leaseOwner)
         .run();
+
+      if (Number(retryRes.meta?.changes ?? 0) === 0) {
+        const refreshed = await env.DB.prepare(
+          `SELECT status FROM deployments WHERE id = ? AND organization_id = ?`
+        )
+          .bind(job.id, job.organization_id)
+          .first<{ status: DeploymentStatus }>();
+        return { finalStatus: refreshed?.status ?? 'Running' };
+      }
 
       await env.DB.prepare(
         `UPDATE deployment_attempts SET
@@ -1266,7 +1310,7 @@ export async function processDeploymentJob(
 
     logsJson = appendLog(logsJson, 'error', `Deployment failed permanently: ${errorMsg}`);
 
-    await env.DB.prepare(
+    const failRes = await env.DB.prepare(
       `UPDATE deployments SET
         status = 'Failed',
         queue_status = 'dead_lettered',
@@ -1280,10 +1324,19 @@ export async function processDeploymentJob(
         logs_json = ?,
         completed_at = ?,
         updated_at = ?
-      WHERE id = ?`
+      WHERE id = ? AND lease_owner = ?`
     )
-      .bind(completedAt, cfCode, errorMsg, durationMs, logsJson, completedAt, completedAt, job.id)
+      .bind(completedAt, cfCode, errorMsg, durationMs, logsJson, completedAt, completedAt, job.id, leaseOwner)
       .run();
+
+    if (Number(failRes.meta?.changes ?? 0) === 0) {
+      const refreshed = await env.DB.prepare(
+        `SELECT status FROM deployments WHERE id = ? AND organization_id = ?`
+      )
+        .bind(job.id, job.organization_id)
+        .first<{ status: DeploymentStatus }>();
+      return { finalStatus: refreshed?.status ?? 'Running' };
+    }
 
     await env.DB.prepare(
       `UPDATE deployment_attempts SET
@@ -1574,7 +1627,10 @@ export async function getDeploymentQueueHealth(env: WorkerEnv, organizationId: s
       .first<{ count: number }>(),
   ]);
 
+  const mode = resolveDeploymentDispatchMode(env);
   return {
+    mode,
+    durable: mode === 'durable',
     queueBindingConfigured: Boolean(env.DEPLOY_QUEUE),
     nonDurableOverride: env.ALLOW_NON_DURABLE_QUEUE === 'true',
     deploymentsByQueueStatus: Object.fromEntries(queueCounts.results.map((r) => [r.queue_status, r.count])),
@@ -1605,7 +1661,7 @@ export async function retryDeploymentJob(
   const now = new Date().toISOString();
   const logsJson = appendLog(job.logs_json, 'info', 'Manual retry triggered by operator.');
 
-  await env.DB.prepare(
+  const retryRes = await env.DB.prepare(
     `UPDATE deployments SET
       status = 'Queued',
       queue_status = 'queued',
@@ -1618,10 +1674,14 @@ export async function retryDeploymentJob(
       completed_at = NULL,
       logs_json = ?,
       updated_at = ?
-    WHERE id = ?`
+    WHERE id = ? AND organization_id = ? AND status IN ('Failed', 'Cancelled')`
   )
-    .bind(logsJson, now, job.id)
+    .bind(logsJson, now, job.id, organizationId)
     .run();
+
+  if (Number(retryRes.meta?.changes ?? 0) === 0) {
+    throw new Error('Deployment is no longer in a retryable state');
+  }
 
   await env.DB.prepare(
     `UPDATE deployment_batches SET status = 'Running', completed_at = NULL, updated_at = ? WHERE id = ?`
@@ -1658,6 +1718,14 @@ export async function cancelDeploymentJob(
 
   if (!job) {
     throw new Error('Deployment job not found');
+  }
+  if (job.status === 'Success') {
+    throw new Error('Deployment has already succeeded. Trigger a rollback from Versions & Rollbacks instead.');
+  }
+  if (job.status === 'Validating' || job.status === 'Running') {
+    throw new Error(
+      `Deployment is currently ${job.status} and actively uploading to Cloudflare, so it cannot be cancelled.`
+    );
   }
   if (!['Draft', 'Queued', 'Retrying'].includes(job.status)) {
     throw new Error(`Cannot cancel deployment already in "${job.status}" state`);
@@ -1920,7 +1988,8 @@ export async function runDeploymentPreflight(
     });
   }
 
-  if (env.DEPLOY_QUEUE) {
+  const dispatchMode = resolveDeploymentDispatchMode(env);
+  if (dispatchMode === 'durable') {
     checks.push({
       id: 'runtime-queue',
       label: 'Deployment Dispatch Queue',
@@ -1928,14 +1997,25 @@ export async function runDeploymentPreflight(
       status: 'pass',
       detail: 'Dedicated Cloudflare Queue (DEPLOY_QUEUE) active',
     });
-  } else if (isProductionRuntime(env) && env.ALLOW_NON_DURABLE_QUEUE !== 'true') {
+  } else if (dispatchMode === 'misconfigured') {
+    checks.push({
+      id: 'runtime-queue',
+      label: 'Deployment Dispatch Queue',
+      category: 'runtime',
+      status: 'fail',
+      detail:
+        'DEPLOY_QUEUE is unbound and ALLOW_NON_DURABLE_QUEUE is not enabled in production; deployments cannot dispatch until resolved.',
+      remediation: 'Bind [[queues.producers]] DEPLOY_QUEUE in wrangler.toml or set ALLOW_NON_DURABLE_QUEUE=true for Workers Free.',
+    });
+  } else if (env.ALLOW_NON_DURABLE_QUEUE === 'true' || isProductionRuntime(env)) {
     checks.push({
       id: 'runtime-queue',
       label: 'Deployment Dispatch Queue',
       category: 'runtime',
       status: 'warn',
-      detail: 'DEPLOY_QUEUE unbound in production; jobs will stage in durable outbox until queue is bound or ALLOW_NON_DURABLE_QUEUE=true.',
-      remediation: 'Bind DEPLOY_QUEUE in wrangler.toml or set ALLOW_NON_DURABLE_QUEUE=true for Workers Free.',
+      detail:
+        'Non-durable Worker dispatch mode (ctx.waitUntil + transactional outbox recovery). Configure DEPLOY_QUEUE for durable queue retries.',
+      remediation: 'Bind [[queues.producers]] DEPLOY_QUEUE in wrangler.toml on Workers Paid for durable queue execution.',
     });
   } else {
     checks.push({
@@ -1943,7 +2023,7 @@ export async function runDeploymentPreflight(
       label: 'Deployment Dispatch Queue',
       category: 'runtime',
       status: 'pass',
-      detail: 'Async Worker dispatch ready',
+      detail: 'Local/test async Worker dispatch active',
     });
   }
 

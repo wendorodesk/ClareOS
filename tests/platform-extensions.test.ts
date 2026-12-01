@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { handleProxyRequest } from '../src/proxy-worker/proxy-router';
 import { hmacSha256Hex, toBase64Url, verifyHmacSha256Hex } from '../src/worker/crypto';
@@ -276,6 +277,16 @@ describe('ClareOS Platform Extensions — Git, Canary, Resources, Gateway Polici
         );
       }
 
+      if (url.startsWith('https://api.github.com/repos/') && url.includes('/zipball/')) {
+        const zip = new JSZip();
+        zip.file('acme-edge-api-deadbeef/src/index.ts', 'export default { fetch: () => new Response("synced-edge-v2") };');
+        const bytes = await zip.generateAsync({ type: 'uint8array' });
+        return new Response(bytes.buffer as ArrayBuffer, {
+          status: 200,
+          headers: { 'Content-Type': 'application/zip' },
+        });
+      }
+
       throw new Error(`Unhandled mock URL: ${url}`);
     };
 
@@ -410,6 +421,7 @@ describe('ClareOS Platform Extensions — Git, Canary, Resources, Gateway Polici
   it('2. Git-to-Edge Auto-Deploy verifies HMAC-SHA256 signatures, filters branches, and launches deployment batches', async () => {
     const mock = createExtensionMockFetch();
     const { app, env, queue, headers, acctAId, acctBId, projectId } = await setupAccountsAndProject(mock);
+    env.dnsLookup = async () => [{ address: '140.82.121.6', family: 4 }];
 
     const trigRes = await app.fetch(
       new Request('https://test.worker-manager.local/api/git/triggers', {

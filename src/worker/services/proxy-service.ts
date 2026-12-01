@@ -161,6 +161,37 @@ export interface ProxyOperationStep {
   timestamp: string;
 }
 
+export type ProxyFailureCategory =
+  | 'origin_timeout'
+  | 'origin_unavailable'
+  | 'origin_http_5xx'
+  | 'proxy_routing_failure'
+  | 'public_dns_failure'
+  | 'cloudflare_route_missing'
+  | 'tls_failure'
+  | 'public_http_failure';
+
+export interface ProxyLayerDiagnostic {
+  status: 'passed' | 'failed' | 'skipped';
+  checkedAt: string;
+  latencyMs: number;
+  httpStatus: number | null;
+  detail: string | null;
+  failureCategory?: ProxyFailureCategory | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ProxyDiagnosticsReport {
+  mode: 'origin_only' | 'internal_router' | 'full_3_layer';
+  overallHealthy: boolean;
+  failureCategory: ProxyFailureCategory | null;
+  layers: {
+    originProbe: ProxyLayerDiagnostic;
+    internalRouterTest: ProxyLayerDiagnostic;
+    publicEdgeProbe: ProxyLayerDiagnostic;
+  };
+}
+
 export interface ProxyMappingRow {
   id: string;
   organization_id: string;
@@ -183,6 +214,12 @@ export interface ProxyMappingRow {
   last_health_check_at: string | null;
   last_health_latency_ms: number | null;
   last_health_error: string | null;
+  last_health_failure_category?: ProxyFailureCategory | null;
+  last_health_diagnostics_json?: string | null;
+  health_check_lock_id?: string | null;
+  health_check_lock_until?: string | null;
+  unhealthy_alert_sent_at?: string | null;
+  last_health_transition_at?: string | null;
   header_policy_json: string;
   gateway_policy_json?: string;
   jwt_secret_encrypted?: string | null;
@@ -485,13 +522,16 @@ async function recordHealthCheckHistory(
     httpStatus: number | null;
     latencyMs: number;
     errorMessage: string | null;
+    failureCategory?: ProxyFailureCategory | null;
+    diagnostics?: ProxyDiagnosticsReport | null;
   }
 ) {
   const now = new Date().toISOString();
   await env.DB.prepare(
     `INSERT INTO worker_proxy_health_checks (
-      id, organization_id, mapping_id, health_status, http_status, latency_ms, error_message, checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      id, organization_id, mapping_id, health_status, http_status, latency_ms, error_message,
+      failure_category, diagnostics_json, checked_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       generateUuid(),
@@ -501,6 +541,8 @@ async function recordHealthCheckHistory(
       params.httpStatus,
       Math.max(0, Math.round(params.latencyMs)),
       params.errorMessage ? redactSecrets(params.errorMessage).slice(0, 300) : null,
+      params.failureCategory ?? null,
+      params.diagnostics ? redactSecrets(JSON.stringify(params.diagnostics)).slice(0, 4000) : null,
       now
     )
     .run();
@@ -934,8 +976,11 @@ export async function syncPrimaryProxyWorkerDeployment(
           name: secretBindingName,
           text: decryptedJwt,
         });
-      } catch {
-        // Ignore if unavailable
+      } catch (err) {
+        const reason = redactSecrets(err instanceof Error ? err.message : 'Decryption failed');
+        throw new Error(
+          `Failed to decrypt primary JWT secret for proxy mapping "${m.public_hostname}" (${m.id}): ${reason}`
+        );
       }
     }
     if (gatewayPolicy.requireJwt && m.jwt_prev_secret_encrypted && m.jwt_prev_secret_iv) {
@@ -948,8 +993,11 @@ export async function syncPrimaryProxyWorkerDeployment(
           name: prevBindingName,
           text: decryptedPrevJwt,
         });
-      } catch {
-        // Ignore if unavailable
+      } catch (err) {
+        const reason = redactSecrets(err instanceof Error ? err.message : 'Decryption failed');
+        throw new Error(
+          `Failed to decrypt previous JWT secret for proxy mapping "${m.public_hostname}" (${m.id}): ${reason}`
+        );
       }
     }
 
@@ -1109,11 +1157,34 @@ export async function syncPrimaryProxyWorkerDeployment(
   return { deployed: true, etag: uploadRes.etag, rateLimitMode: 'durable-object-atomic' };
 }
 
+function classifyOriginProbeFailure(
+  status: number | null,
+  errorMessage: string | null
+): ProxyFailureCategory | null {
+  if (status !== null && status >= 200 && status < 500) {
+    return null;
+  }
+  const msg = (errorMessage || '').toLowerCase();
+  if (msg.includes('timeout') || msg.includes('timed out') || msg.includes('abort')) {
+    return 'origin_timeout';
+  }
+  if (status !== null && status >= 500) {
+    return 'origin_http_5xx';
+  }
+  return 'origin_unavailable';
+}
+
 export async function probeUpstreamHealth(
   env: WorkerEnv,
   upstreamWorkerUrl: string,
   healthCheckPath = '/'
-): Promise<{ healthy: boolean; status: number | null; latencyMs: number; error: string | null }> {
+): Promise<{
+  healthy: boolean;
+  status: number | null;
+  latencyMs: number;
+  error: string | null;
+  failureCategory: ProxyFailureCategory | null;
+}> {
   const valid = validateUpstreamUrl(upstreamWorkerUrl, { allowCustomHttpsOrigin: true });
   if (!valid.valid || !valid.normalizedUrl || !valid.hostname) {
     return {
@@ -1121,6 +1192,7 @@ export async function probeUpstreamHealth(
       status: null,
       latencyMs: 0,
       error: valid.error || 'Invalid upstream Worker URL',
+      failureCategory: 'origin_unavailable',
     };
   }
 
@@ -1133,6 +1205,7 @@ export async function probeUpstreamHealth(
       status: null,
       latencyMs: 0,
       error: targetCheck.error || 'Invalid upstream health probe destination',
+      failureCategory: 'origin_unavailable',
     };
   }
 
@@ -1148,19 +1221,23 @@ export async function probeUpstreamHealth(
     });
     const latencyMs = Date.now() - startedAt;
     const healthy = res.status >= 200 && res.status < 500;
+    const error = healthy ? null : `Upstream returned HTTP ${res.status}`;
     return {
       healthy,
       status: res.status,
       latencyMs,
-      error: healthy ? null : `Upstream returned HTTP ${res.status}`,
+      error,
+      failureCategory: classifyOriginProbeFailure(res.status, error),
     };
   } catch (err) {
     const latencyMs = Date.now() - startedAt;
+    const safeError = redactSecrets(err instanceof Error ? err.message : 'Upstream health check failed');
     return {
       healthy: false,
       status: null,
       latencyMs,
-      error: redactSecrets(err instanceof Error ? err.message : 'Upstream health check failed'),
+      error: safeError,
+      failureCategory: classifyOriginProbeFailure(null, safeError),
     };
   }
 }
@@ -1640,7 +1717,7 @@ export async function getProxyMappingDetails(
       .bind(mappingId, organizationId)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      `SELECT id, health_status, http_status, latency_ms, error_message, checked_at
+      `SELECT id, health_status, http_status, latency_ms, error_message, failure_category, diagnostics_json, checked_at
        FROM worker_proxy_health_checks
        WHERE mapping_id = ? AND organization_id = ?
        ORDER BY checked_at DESC
@@ -1674,18 +1751,41 @@ export async function getProxyMappingDetails(
     ...safeRow
   } = row;
 
+  let parsedLastDiagnostics: ProxyDiagnosticsReport | null = null;
+  if (typeof row.last_health_diagnostics_json === 'string' && row.last_health_diagnostics_json) {
+    try {
+      parsedLastDiagnostics = JSON.parse(row.last_health_diagnostics_json) as ProxyDiagnosticsReport;
+    } catch {
+      parsedLastDiagnostics = null;
+    }
+  }
+
   return {
     mapping: {
       ...safeRow,
       headerPolicy: JSON.parse(String(row.header_policy_json || '{}')),
       gatewayPolicy: sanitizedGatewayPolicy,
+      lastHealthDiagnostics: parsedLastDiagnostics,
     },
     operations: operations.results.map((o) => ({
       ...o,
       steps: JSON.parse(String(o.steps_json || '[]')),
       createdResources: JSON.parse(String(o.created_resources_json || '{}')),
     })),
-    healthChecks: healthChecks.results,
+    healthChecks: healthChecks.results.map((hc) => {
+      let parsedDiagnostics: ProxyDiagnosticsReport | null = null;
+      if (typeof hc.diagnostics_json === 'string' && hc.diagnostics_json) {
+        try {
+          parsedDiagnostics = JSON.parse(hc.diagnostics_json) as ProxyDiagnosticsReport;
+        } catch {
+          parsedDiagnostics = null;
+        }
+      }
+      return {
+        ...hc,
+        diagnostics: parsedDiagnostics,
+      };
+    }),
     metrics: {
       totalRequests: metricsRow?.totalRequests ?? 0,
       successfulRequests: metricsRow?.successfulRequests ?? 0,
@@ -2133,11 +2233,255 @@ export async function retryFailedProxyMapping(
   }
 }
 
+async function runPublicEdgeProbe(
+  env: WorkerEnv,
+  organizationId: string,
+  mapping: ProxyMappingRow,
+  normalizedPath: string,
+  method: string
+): Promise<ProxyLayerDiagnostic> {
+  const checkedAt = new Date().toISOString();
+  const startedAt = Date.now();
+  const publicHost = normalizeHostname(mapping.public_hostname);
+
+  // Step 1: Verify public DNS resolution for public_hostname
+  let resolvedIps: string[] = [];
+  if (env.dnsLookup) {
+    try {
+      const dns = await resolveAndValidateUpstreamDns(publicHost, {
+        dnsLookup: env.dnsLookup,
+        enforceDnsResolution: true,
+      });
+      resolvedIps = (dns?.records || []).map((r) => r.address);
+    } catch (dnsErr) {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'public_dns_failure',
+        detail: redactSecrets(
+          dnsErr instanceof Error ? dnsErr.message : `Public DNS resolution failed for "${publicHost}".`
+        ),
+        metadata: { publicHostname: publicHost },
+      };
+    }
+  } else if (env.fetchImpl) {
+    try {
+      const dohUrl = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(publicHost)}&type=A`;
+      const dohRes = await env.fetchImpl(dohUrl, {
+        headers: { Accept: 'application/dns-json' },
+        redirect: 'manual',
+      });
+      if (!dohRes.ok) {
+        return {
+          status: 'failed',
+          checkedAt,
+          latencyMs: Date.now() - startedAt,
+          httpStatus: null,
+          failureCategory: 'public_dns_failure',
+          detail: `Public DNS lookup for "${publicHost}" returned HTTP ${dohRes.status}.`,
+          metadata: { publicHostname: publicHost },
+        };
+      }
+      const dohJson = (await dohRes.json()) as {
+        Status?: number;
+        Answer?: Array<{ type?: number; data?: string }>;
+      };
+      const answers = (dohJson.Answer || [])
+        .map((a) => (typeof a.data === 'string' ? a.data.trim() : ''))
+        .filter(Boolean);
+      if ((dohJson.Status !== undefined && dohJson.Status !== 0) || answers.length === 0) {
+        return {
+          status: 'failed',
+          checkedAt,
+          latencyMs: Date.now() - startedAt,
+          httpStatus: null,
+          failureCategory: 'public_dns_failure',
+          detail: `No public DNS records found for "${publicHost}" (DoH status ${dohJson.Status ?? 'empty'}).`,
+          metadata: { publicHostname: publicHost, dohStatus: dohJson.Status ?? null },
+        };
+      }
+      resolvedIps = answers;
+    } catch (dohErr) {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'public_dns_failure',
+        detail: redactSecrets(
+          dohErr instanceof Error ? dohErr.message : `Public DNS lookup failed for "${publicHost}".`
+        ),
+        metadata: { publicHostname: publicHost },
+      };
+    }
+  } else {
+    try {
+      const dns = await resolveAndValidateUpstreamDns(publicHost, { enforceDnsResolution: true });
+      resolvedIps = (dns?.records || []).map((r) => r.address);
+    } catch (dnsErr) {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'public_dns_failure',
+        detail: redactSecrets(
+          dnsErr instanceof Error ? dnsErr.message : `Public DNS resolution failed for "${publicHost}".`
+        ),
+        metadata: { publicHostname: publicHost },
+      };
+    }
+  }
+
+  // Step 2: Verify Cloudflare Worker route exists on the primary zone
+  let routeVerified = false;
+  let routeDetail = 'Primary Cloudflare account checked';
+  try {
+    const primaryAccount = await env.DB.prepare(
+      `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
+    )
+      .bind(mapping.primary_cloudflare_account_id, organizationId)
+      .first<CloudflareAccountRow>();
+
+    if (!primaryAccount || primaryAccount.status !== 'connected') {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'cloudflare_route_missing',
+        detail: 'Primary Cloudflare account is disconnected or missing; cannot verify edge Worker route.',
+        metadata: { publicHostname: publicHost, resolvedIps },
+      };
+    }
+
+    const token = await resolveAccountToken(env, primaryAccount);
+    const cf = new CloudflareApiClient({ fetchFn: env.fetchImpl });
+    const routes = await cf.listWorkerRoutes(token, mapping.primary_zone_id);
+    const matchingRoute = routes.find(
+      (r) =>
+        (mapping.route_id && r.id === mapping.route_id) ||
+        (r.pattern.toLowerCase() === mapping.route_pattern.toLowerCase() &&
+          (!r.script || r.script === mapping.proxy_worker_script_name))
+    );
+    if (!matchingRoute) {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'cloudflare_route_missing',
+        detail: `Cloudflare Worker route "${mapping.route_pattern}" for "${mapping.proxy_worker_script_name}" was not found in zone "${mapping.primary_zone_name}".`,
+        metadata: {
+          publicHostname: publicHost,
+          resolvedIps,
+          expectedPattern: mapping.route_pattern,
+          expectedScript: mapping.proxy_worker_script_name,
+        },
+      };
+    }
+    routeVerified = true;
+    routeDetail = `Route ${matchingRoute.pattern} -> ${matchingRoute.script || mapping.proxy_worker_script_name}`;
+  } catch (routeErr) {
+    return {
+      status: 'failed',
+      checkedAt,
+      latencyMs: Date.now() - startedAt,
+      httpStatus: null,
+      failureCategory: 'cloudflare_route_missing',
+      detail: redactSecrets(
+        routeErr instanceof Error
+          ? `Cloudflare route verification failed: ${routeErr.message}`
+          : 'Cloudflare route verification failed.'
+      ),
+      metadata: { publicHostname: publicHost, resolvedIps },
+    };
+  }
+
+  // Step 3: Live HTTPS probe against the public edge URL
+  const publicUrl = `https://${publicHost}${normalizedPath}`;
+  try {
+    const { response: edgeRes } = await safeOutboundFetch(publicUrl, {
+      method,
+      timeoutMs: 8000,
+      allowRedirects: false,
+      fetchImpl: env.fetchImpl,
+      dnsLookup: env.dnsLookup,
+      validateUrl: (u) => validateUpstreamUrl(u, { allowCustomHttpsOrigin: true }),
+    });
+    const latencyMs = Date.now() - startedAt;
+    const edgeOk = edgeRes.status >= 200 && edgeRes.status < 500;
+    if (!edgeOk) {
+      return {
+        status: 'failed',
+        checkedAt,
+        latencyMs,
+        httpStatus: edgeRes.status,
+        failureCategory: 'public_http_failure',
+        detail: `Public HTTPS probe to "${publicUrl}" returned HTTP ${edgeRes.status}.`,
+        metadata: { publicHostname: publicHost, resolvedIps, routeVerified, routeDetail },
+      };
+    }
+    return {
+      status: 'passed',
+      checkedAt,
+      latencyMs,
+      httpStatus: edgeRes.status,
+      failureCategory: null,
+      detail: `Public edge healthy (HTTP ${edgeRes.status}, ${routeDetail}).`,
+      metadata: { publicHostname: publicHost, resolvedIps, routeVerified, routeDetail },
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const msg = redactSecrets(err instanceof Error ? err.message : 'Public HTTPS probe failed');
+    const lower = msg.toLowerCase();
+    let failureCategory: ProxyFailureCategory = 'public_http_failure';
+    if (
+      lower.includes('tls') ||
+      lower.includes('ssl') ||
+      lower.includes('cert') ||
+      lower.includes('handshake') ||
+      lower.includes('alpn') ||
+      lower.includes('x509') ||
+      lower.includes('self-signed') ||
+      lower.includes('self signed') ||
+      lower.includes('hostname mismatch')
+    ) {
+      failureCategory = 'tls_failure';
+    } else if (
+      lower.includes('dns') ||
+      lower.includes('resolve') ||
+      lower.includes('enotfound') ||
+      lower.includes('nxdomain') ||
+      lower.includes('eai_again')
+    ) {
+      failureCategory = 'public_dns_failure';
+    }
+    return {
+      status: 'failed',
+      checkedAt,
+      latencyMs,
+      httpStatus: null,
+      failureCategory,
+      detail: msg,
+      metadata: { publicHostname: publicHost, resolvedIps, routeVerified, routeDetail },
+    };
+  }
+}
+
 export async function testProxyMapping(
   env: WorkerEnv,
   organizationId: string,
   mappingId: string,
-  options?: { path?: string; method?: string; testE2EForward?: boolean }
+  options?: {
+    path?: string;
+    method?: string;
+    testE2EForward?: boolean;
+    testPublicEdge?: boolean;
+    skipUnhealthyAlert?: boolean;
+  }
 ) {
   const existing = await env.DB.prepare(
     `SELECT * FROM worker_proxy_mappings WHERE id = ? AND organization_id = ?`
@@ -2151,10 +2495,40 @@ export async function testProxyMapping(
 
   const testPath = options?.path || existing.health_check_path || '/';
   const normalizedPath = testPath.startsWith('/') ? testPath : `/${testPath}`;
+  const method = options?.method || 'GET';
+  const runInternalRouter = Boolean(options?.testE2EForward || options?.testPublicEdge);
+  const runPublicEdge = Boolean(options?.testPublicEdge);
+  const now = new Date().toISOString();
 
-  if (options?.testE2EForward) {
+  // Layer A: Direct Origin Probe
+  const originHealth = await probeUpstreamHealth(env, existing.upstream_worker_url, normalizedPath);
+  const originProbe: ProxyLayerDiagnostic = {
+    status: originHealth.healthy ? 'passed' : 'failed',
+    checkedAt: now,
+    latencyMs: originHealth.latencyMs,
+    httpStatus: originHealth.status,
+    failureCategory: originHealth.failureCategory,
+    detail: originHealth.healthy
+      ? `Origin responded with HTTP ${originHealth.status}`
+      : originHealth.error || 'Origin health probe failed',
+  };
+
+  // Layer B: Internal Proxy Router Test
+  let internalRouterTest: ProxyLayerDiagnostic = {
+    status: 'skipped',
+    checkedAt: now,
+    latencyMs: 0,
+    httpStatus: null,
+    failureCategory: null,
+    detail: 'Skipped; enable testE2EForward or testPublicEdge to verify internal proxy routing.',
+  };
+  let internalResStatus: number | null = null;
+  let internalCorrelationId: string | null = null;
+  let internalBodyPreview = '';
+
+  if (runInternalRouter) {
     const req = new Request(`https://${existing.public_hostname}${normalizedPath}`, {
-      method: options.method || 'GET',
+      method,
       headers: { Host: existing.public_hostname },
     });
     let resolvedEncKey = env.ENCRYPTION_KEY;
@@ -2166,89 +2540,135 @@ export async function testProxyMapping(
       }
     }
     const startedAt = Date.now();
-    const res = await handleProxyRequest(req, {
-      DB: env.DB,
-      APP_KV: env.APP_KV,
-      PROXY_KV: env.PROXY_KV,
-      RATE_LIMITER_DO: env.RATE_LIMITER_DO,
-      RATE_LIMIT_STRICT: env.RATE_LIMIT_STRICT,
-      PROXY_STRICT_RATE_LIMIT: env.PROXY_STRICT_RATE_LIMIT,
-      ENVIRONMENT: env.ENVIRONMENT,
-      ENCRYPTION_KEY: resolvedEncKey,
-      ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY_PREVIOUS,
-      fetchImpl: env.fetchImpl,
-      dnsLookup: env.dnsLookup,
-    });
-    const latencyMs = Date.now() - startedAt;
-    const bodyPreview = await res.clone().text().catch(() => '');
-    const healthy = res.status >= 200 && res.status < 500 && existing.status === 'active';
-    const healthStatus = existing.status === 'disabled' ? 'disabled' : healthy ? 'healthy' : 'unhealthy';
-    const now = new Date().toISOString();
+    try {
+      const res = await handleProxyRequest(req, {
+        DB: env.DB,
+        APP_KV: env.APP_KV,
+        PROXY_KV: env.PROXY_KV,
+        RATE_LIMITER_DO: env.RATE_LIMITER_DO,
+        RATE_LIMIT_STRICT: env.RATE_LIMIT_STRICT,
+        PROXY_STRICT_RATE_LIMIT: env.PROXY_STRICT_RATE_LIMIT,
+        ENVIRONMENT: env.ENVIRONMENT,
+        ENCRYPTION_KEY: resolvedEncKey,
+        ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY_PREVIOUS,
+        fetchImpl: env.fetchImpl,
+        dnsLookup: env.dnsLookup,
+      });
+      const latencyMs = Date.now() - startedAt;
+      internalResStatus = res.status;
+      internalCorrelationId = res.headers.get('X-Correlation-ID');
+      internalBodyPreview = await res.clone().text().catch(() => '');
+      const routerHealthy = res.status >= 200 && res.status < 500 && existing.status === 'active';
 
-    let parsedErrorDetail = '';
-    if (!healthy && bodyPreview) {
-      try {
-        const parsed = JSON.parse(bodyPreview) as { message?: string; error?: string };
-        parsedErrorDetail = parsed.message || parsed.error || '';
-      } catch {
-        // Non-JSON upstream error body
+      let parsedErrorDetail = '';
+      if (!routerHealthy && internalBodyPreview) {
+        try {
+          const parsed = JSON.parse(internalBodyPreview) as { message?: string; error?: string };
+          parsedErrorDetail = parsed.message || parsed.error || '';
+        } catch {
+          // Non-JSON upstream error body
+        }
       }
-    }
-    const safeError = healthy
-      ? null
-      : redactSecrets(
-          parsedErrorDetail
-            ? `Proxy test returned HTTP ${res.status}: ${parsedErrorDetail}`
-            : `Proxy test returned HTTP ${res.status}`
-        );
+      const routerError = routerHealthy
+        ? null
+        : redactSecrets(
+            parsedErrorDetail
+              ? `Proxy test returned HTTP ${res.status}: ${parsedErrorDetail}`
+              : `Proxy test returned HTTP ${res.status}`
+          );
 
-    await recordHealthCheckHistory(env, {
-      organizationId,
-      mappingId,
-      healthStatus,
-      httpStatus: res.status,
-      latencyMs,
-      errorMessage: safeError,
-    });
-
-    await env.DB.prepare(
-      `UPDATE worker_proxy_mappings SET
-        health_status = ?,
-        last_health_check_at = ?,
-        last_health_latency_ms = ?,
-        last_health_error = ?,
-        updated_at = ?
-       WHERE id = ?`
-    )
-      .bind(
-        healthy ? 'healthy' : 'unhealthy',
-        now,
+      internalRouterTest = {
+        status: routerHealthy ? 'passed' : 'failed',
+        checkedAt: now,
         latencyMs,
-        safeError,
-        now,
-        mappingId
-      )
-      .run();
-
-    return {
-      healthy,
-      status: res.status,
-      latencyMs,
-      error: safeError,
-      correlationId: res.headers.get('X-Correlation-ID'),
-      bodyPreview: redactSecrets(bodyPreview.slice(0, 500)),
-    };
+        httpStatus: res.status,
+        failureCategory: routerHealthy
+          ? null
+          : originProbe.failureCategory ?? 'proxy_routing_failure',
+        detail: routerHealthy
+          ? `Internal router forwarded request (HTTP ${res.status})`
+          : routerError || `Internal router returned HTTP ${res.status}`,
+      };
+    } catch (err) {
+      internalRouterTest = {
+        status: 'failed',
+        checkedAt: now,
+        latencyMs: Date.now() - startedAt,
+        httpStatus: null,
+        failureCategory: 'proxy_routing_failure',
+        detail: redactSecrets(err instanceof Error ? err.message : 'Internal router test failed'),
+      };
+    }
   }
 
-  const health = await probeUpstreamHealth(env, existing.upstream_worker_url, normalizedPath);
-  const now = new Date().toISOString();
+  // Layer C: Public Edge Probe (DNS + Cloudflare Worker Route + Live HTTPS)
+  const publicEdgeProbe: ProxyLayerDiagnostic = runPublicEdge
+    ? await runPublicEdgeProbe(env, organizationId, existing, normalizedPath, method)
+    : {
+        status: 'skipped',
+        checkedAt: now,
+        latencyMs: 0,
+        httpStatus: null,
+        failureCategory: null,
+        detail: 'Skipped; enable testPublicEdge to verify public DNS, Cloudflare route, and TLS.',
+      };
+
+  // Aggregate root cause without conflating Layer A/B success with Layer C public reachability
+  let overallHealthy = originProbe.status === 'passed';
+  let failureCategory: ProxyFailureCategory | null = originProbe.failureCategory ?? null;
+  let primaryError: string | null = originProbe.status === 'failed' ? originProbe.detail : null;
+  let reportedStatus: number | null = originHealth.status;
+  let reportedLatency = originProbe.latencyMs;
+
+  if (runInternalRouter) {
+    reportedStatus = internalResStatus ?? originHealth.status;
+    reportedLatency = internalRouterTest.latencyMs || originProbe.latencyMs;
+    if (internalRouterTest.status === 'failed') {
+      overallHealthy = false;
+      if (!failureCategory) {
+        failureCategory = internalRouterTest.failureCategory ?? 'proxy_routing_failure';
+      }
+      primaryError = internalRouterTest.detail;
+    }
+  }
+
+  if (runPublicEdge) {
+    if (publicEdgeProbe.httpStatus !== null) {
+      reportedStatus = publicEdgeProbe.httpStatus;
+    }
+    if (publicEdgeProbe.status === 'failed') {
+      overallHealthy = false;
+      if (!failureCategory) {
+        failureCategory = publicEdgeProbe.failureCategory ?? 'public_http_failure';
+        primaryError = publicEdgeProbe.detail;
+      }
+    }
+  }
+
+  const diagnostics: ProxyDiagnosticsReport = {
+    mode: runPublicEdge ? 'full_3_layer' : runInternalRouter ? 'internal_router' : 'origin_only',
+    overallHealthy,
+    failureCategory,
+    layers: {
+      originProbe,
+      internalRouterTest,
+      publicEdgeProbe,
+    },
+  };
+
+  const healthStatus =
+    existing.status === 'disabled' ? 'disabled' : overallHealthy ? 'healthy' : 'unhealthy';
+  const safeError = overallHealthy ? null : redactSecrets(primaryError || 'Proxy health check failed');
+
   await recordHealthCheckHistory(env, {
     organizationId,
     mappingId,
-    healthStatus: health.healthy ? 'healthy' : 'unhealthy',
-    httpStatus: health.status,
-    latencyMs: health.latencyMs,
-    errorMessage: health.error,
+    healthStatus,
+    httpStatus: reportedStatus,
+    latencyMs: reportedLatency,
+    errorMessage: safeError,
+    failureCategory,
+    diagnostics,
   });
 
   await env.DB.prepare(
@@ -2257,36 +2677,213 @@ export async function testProxyMapping(
       last_health_check_at = ?,
       last_health_latency_ms = ?,
       last_health_error = ?,
+      last_health_failure_category = ?,
+      last_health_diagnostics_json = ?,
       updated_at = ?
      WHERE id = ?`
   )
     .bind(
-      health.healthy ? 'healthy' : 'unhealthy',
+      overallHealthy ? 'healthy' : 'unhealthy',
       now,
-      health.latencyMs,
-      health.error,
+      reportedLatency,
+      safeError,
+      failureCategory,
+      redactSecrets(JSON.stringify(diagnostics)).slice(0, 4000),
       now,
       mappingId
     )
     .run();
 
-  if (!health.healthy) {
+  if (!options?.skipUnhealthyAlert && !overallHealthy && !options?.testE2EForward) {
     await dispatchAlertEvent(env, {
       organizationId,
       eventType: 'proxy.unhealthy',
       severity: 'warning',
       title: `Proxy upstream unhealthy: ${existing.public_hostname}`,
-      summary: health.error || `Upstream health probe returned HTTP ${health.status ?? 'timeout'}`,
+      summary: safeError || `Health probe failed (${failureCategory || 'unknown'})`,
       details: {
         publicHostname: existing.public_hostname,
         upstreamUrl: redactSecrets(existing.upstream_worker_url),
-        httpStatus: health.status,
-        latencyMs: health.latencyMs,
+        httpStatus: reportedStatus,
+        latencyMs: reportedLatency,
+        failureCategory,
       },
     });
   }
 
-  return health;
+  return {
+    healthy: overallHealthy,
+    status: reportedStatus,
+    latencyMs: reportedLatency,
+    error: safeError,
+    failureCategory,
+    diagnostics,
+    ...(runInternalRouter
+      ? {
+          correlationId: internalCorrelationId,
+          bodyPreview: redactSecrets(internalBodyPreview.slice(0, 500)),
+        }
+      : {}),
+  };
+}
+
+export async function runScheduledProxyHealthChecks(
+  env: WorkerEnv,
+  options?: { limit?: number; cooldownSeconds?: number; testPublicEdge?: boolean }
+): Promise<{
+  checked: number;
+  evaluated: number;
+  healthy: number;
+  unhealthy: number;
+  recovered: number;
+  alertsSent: number;
+  skippedLocked: number;
+  failed: number;
+}> {
+  const limit = Math.max(1, Math.min(20, options?.limit ?? 20));
+  const cooldownSeconds = Math.max(0, options?.cooldownSeconds ?? 180);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const cutoffIso = new Date(nowMs - cooldownSeconds * 1000).toISOString();
+
+  const candidates = await env.DB.prepare(
+    `SELECT id, organization_id, public_hostname, upstream_worker_url, health_status, unhealthy_alert_sent_at
+     FROM worker_proxy_mappings
+     WHERE status = 'active'
+       AND (last_health_check_at IS NULL OR last_health_check_at <= ?)
+       AND (health_check_lock_until IS NULL OR health_check_lock_until <= ?)
+     ORDER BY COALESCE(last_health_check_at, '') ASC, created_at ASC
+     LIMIT ?`
+  )
+    .bind(cutoffIso, nowIso, limit)
+    .all<{
+      id: string;
+      organization_id: string;
+      public_hostname: string;
+      upstream_worker_url: string;
+      health_status: 'healthy' | 'unhealthy' | 'unknown';
+      unhealthy_alert_sent_at: string | null;
+    }>();
+
+  const summary = {
+    checked: candidates.results.length,
+    evaluated: 0,
+    healthy: 0,
+    unhealthy: 0,
+    recovered: 0,
+    alertsSent: 0,
+    skippedLocked: 0,
+    failed: 0,
+  };
+
+  for (const mapping of candidates.results) {
+    const lockId = generateUuid();
+    const lockNowIso = new Date().toISOString();
+    const lockUntilIso = new Date(Date.now() + 90_000).toISOString();
+
+    const lockRes = await env.DB.prepare(
+      `UPDATE worker_proxy_mappings
+       SET health_check_lock_id = ?, health_check_lock_until = ?, updated_at = ?
+       WHERE id = ? AND status = 'active'
+         AND (health_check_lock_until IS NULL OR health_check_lock_until <= ?)`
+    )
+      .bind(lockId, lockUntilIso, lockNowIso, mapping.id, lockNowIso)
+      .run();
+
+    if (Number(lockRes.meta?.changes ?? 0) === 0) {
+      summary.skippedLocked++;
+      continue;
+    }
+
+    try {
+      const result = await testProxyMapping(env, mapping.organization_id, mapping.id, {
+        testE2EForward: true,
+        testPublicEdge: options?.testPublicEdge ?? true,
+        skipUnhealthyAlert: true,
+      });
+      summary.evaluated++;
+      const transitionNow = new Date().toISOString();
+
+      if (!result.healthy) {
+        summary.unhealthy++;
+        if (!mapping.unhealthy_alert_sent_at) {
+          await env.DB.prepare(
+            `UPDATE worker_proxy_mappings
+             SET unhealthy_alert_sent_at = ?, last_health_transition_at = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(transitionNow, transitionNow, transitionNow, mapping.id)
+            .run();
+
+          await dispatchAlertEvent(env, {
+            organizationId: mapping.organization_id,
+            eventType: 'proxy.unhealthy',
+            severity: 'critical',
+            title: `Proxy Unhealthy: ${mapping.public_hostname}`,
+            summary:
+              result.error ||
+              `3-layer proxy check failed (${result.failureCategory || 'unknown'}) for ${mapping.public_hostname}.`,
+            details: {
+              publicHostname: mapping.public_hostname,
+              upstreamUrl: redactSecrets(mapping.upstream_worker_url),
+              failureCategory: result.failureCategory,
+              httpStatus: result.status,
+              latencyMs: result.latencyMs,
+              originLayer: result.diagnostics.layers.originProbe.status,
+              routerLayer: result.diagnostics.layers.internalRouterTest.status,
+              publicEdgeLayer: result.diagnostics.layers.publicEdgeProbe.status,
+            },
+          });
+          summary.alertsSent++;
+        }
+      } else {
+        summary.healthy++;
+        if (mapping.unhealthy_alert_sent_at || mapping.health_status === 'unhealthy') {
+          await env.DB.prepare(
+            `UPDATE worker_proxy_mappings
+             SET unhealthy_alert_sent_at = NULL, last_health_transition_at = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(transitionNow, transitionNow, mapping.id)
+            .run();
+
+          await dispatchAlertEvent(env, {
+            organizationId: mapping.organization_id,
+            eventType: 'proxy.recovered',
+            severity: 'info',
+            title: `Proxy Recovered: ${mapping.public_hostname}`,
+            summary: `All proxy diagnostic layers are healthy again for ${mapping.public_hostname}.`,
+            details: {
+              publicHostname: mapping.public_hostname,
+              upstreamUrl: redactSecrets(mapping.upstream_worker_url),
+              httpStatus: result.status,
+              latencyMs: result.latencyMs,
+            },
+          });
+          summary.recovered++;
+          summary.alertsSent++;
+        }
+      }
+    } catch (err) {
+      summary.failed++;
+      console.error(
+        '[Scheduled Proxy Health Check Error]',
+        mapping.id,
+        redactSecrets(err instanceof Error ? err.message : String(err))
+      );
+    } finally {
+      await env.DB.prepare(
+        `UPDATE worker_proxy_mappings
+         SET health_check_lock_id = NULL, health_check_lock_until = NULL
+         WHERE id = ? AND health_check_lock_id = ?`
+      )
+        .bind(mapping.id, lockId)
+        .run()
+        .catch(() => undefined);
+    }
+  }
+
+  return summary;
 }
 
 export async function deleteProxyMapping(

@@ -19,40 +19,31 @@ const createTailSchema = z.object({
   scriptName: z.string().min(1).max(63).regex(/^[a-z0-9-]+$/),
 });
 
+const ALERT_EVENT_ZOD_ENUM = z.enum([
+  'deployment.failed',
+  'worker.drift_detected',
+  'proxy.unhealthy',
+  'proxy.recovered',
+  'canary.auto_rollback',
+  'canary.degraded',
+  'canary.recovered',
+  'git.deploy_triggered',
+  'git.sync_failed',
+  'account.token_expiring',
+]);
+
 const createAlertSchema = z.object({
   name: z.string().min(2).max(100),
   provider: z.enum(['slack', 'discord', 'webhook']),
   targetUrl: z.string().url().max(500),
   signingSecret: z.string().min(8).max(256).optional(),
-  events: z
-    .array(
-      z.enum([
-        'deployment.failed',
-        'worker.drift_detected',
-        'proxy.unhealthy',
-        'canary.auto_rollback',
-        'git.deploy_triggered',
-        'account.token_expiring',
-      ])
-    )
-    .default([]),
+  events: z.array(ALERT_EVENT_ZOD_ENUM).default([]),
 });
 
 const patchAlertSchema = z.object({
   enabled: z.boolean().optional(),
   name: z.string().min(2).max(100).optional(),
-  events: z
-    .array(
-      z.enum([
-        'deployment.failed',
-        'worker.drift_detected',
-        'proxy.unhealthy',
-        'canary.auto_rollback',
-        'git.deploy_triggered',
-        'account.token_expiring',
-      ])
-    )
-    .optional(),
+  events: z.array(ALERT_EVENT_ZOD_ENUM).optional(),
 });
 
 // --- Edge Analytics (Cloudflare GraphQL + FlareOS proxy & deployment telemetry) ---

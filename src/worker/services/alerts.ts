@@ -8,16 +8,24 @@ export type AlertEventType =
   | 'deployment.failed'
   | 'worker.drift_detected'
   | 'proxy.unhealthy'
+  | 'proxy.recovered'
   | 'canary.auto_rollback'
+  | 'canary.degraded'
+  | 'canary.recovered'
   | 'git.deploy_triggered'
+  | 'git.sync_failed'
   | 'account.token_expiring';
 
 export const ALL_ALERT_EVENTS: AlertEventType[] = [
   'deployment.failed',
   'worker.drift_detected',
   'proxy.unhealthy',
+  'proxy.recovered',
   'canary.auto_rollback',
+  'canary.degraded',
+  'canary.recovered',
   'git.deploy_triggered',
+  'git.sync_failed',
   'account.token_expiring',
 ];
 

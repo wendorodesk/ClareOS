@@ -1,24 +1,15 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { validateUpstreamUrl } from '../../proxy-worker/proxy-config';
-import { safeOutboundFetch } from '../../proxy-worker/upstream-fetch';
-import { generateUuid, redactSecrets, sha256Hex } from '../crypto';
+import { redactSecrets } from '../crypto';
 import {
-  MAX_UPLOAD_BYTES,
-  MAX_ZIP_ENTRIES,
   ZipValidationError,
   authMiddleware,
   checkRateLimit,
   getClientIp,
-  getRawZipEntryName,
-  inferModuleContentType,
-  loadAndValidateZipArchive,
-  readSafeZipEntry,
   recordAuditLog,
   requirePermission,
   requireRole,
   requireVerifiedEmail,
-  sanitizeModulePath,
 } from '../security';
 import {
   createGitTrigger,
@@ -29,87 +20,16 @@ import {
   updateGitTrigger,
   type GitTriggerRow,
 } from '../services/git-deploy';
-import type { AppVariables, D1PreparedStatementLike, WorkerEnv } from '../types';
+import {
+  ArchiveLimitExceededError,
+  GitSyncError,
+  isSafeRepoFullName,
+  syncProjectFilesFromGithub,
+} from '../services/git-source';
+import type { AppVariables, WorkerEnv } from '../types';
 
 const gitRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
 const MAX_WEBHOOK_BYTES = 2 * 1024 * 1024;
-const MAX_IMPORT_FILES = Math.min(MAX_ZIP_ENTRIES, 200);
-
-class ArchiveLimitExceededError extends Error {
-  public readonly status = 413;
-  constructor(message: string) {
-    super(message);
-    this.name = 'ArchiveLimitExceededError';
-  }
-}
-
-async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Uint8Array> {
-  const declaredLen = Number(res.headers.get('content-length') || 0);
-  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
-    try {
-      await res.body?.cancel();
-    } catch {
-      // ignore stream cancel error
-    }
-    throw new ArchiveLimitExceededError(`Repository archive exceeds ${maxBytes} byte limit`);
-  }
-
-  if (res.body && typeof res.body.getReader === 'function') {
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let totalBytes = 0;
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
-          await reader.cancel('Archive exceeds maximum allowed size').catch(() => undefined);
-          throw new ArchiveLimitExceededError(`Repository archive exceeds ${maxBytes} byte limit`);
-        }
-        chunks.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
-    const merged = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return merged;
-  }
-
-  const buf = await res.arrayBuffer();
-  if (buf.byteLength > maxBytes) {
-    throw new ArchiveLimitExceededError(`Repository archive exceeds ${maxBytes} byte limit`);
-  }
-  return new Uint8Array(buf);
-}
-
-function isSafeRepoFullName(repo: string): boolean {
-  const parts = repo.split('/');
-  if (parts.length !== 2) return false;
-  return parts.every((seg) => seg.length > 0 && seg !== '.' && seg !== '..' && !seg.startsWith('.'));
-}
-
-function normalizeSafeSubdirPrefix(rawSubdir: string | undefined): string {
-  if (!rawSubdir || !rawSubdir.trim()) return '';
-  if (rawSubdir.includes('\0')) {
-    throw new Error('Invalid subdir path');
-  }
-  const normalized = rawSubdir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim();
-  if (!normalized) return '';
-  const segments = normalized.split('/').filter(Boolean);
-  for (const seg of segments) {
-    if (seg === '.' || seg === '..') {
-      throw new Error('Subdir cannot contain path traversal segments');
-    }
-  }
-  return `${segments.join('/')}/`;
-}
 
 const createTriggerSchema = z.object({
   projectId: z.string().uuid(),
@@ -129,6 +49,7 @@ const createTriggerSchema = z.object({
     .nullable()
     .optional(),
   webhookSecret: z.string().min(8).max(256).optional(),
+  githubToken: z.string().min(1).max(512).optional(),
 });
 
 const patchTriggerSchema = z.object({
@@ -144,6 +65,7 @@ const patchTriggerSchema = z.object({
     .nullable()
     .optional(),
   rotateSecret: z.boolean().optional(),
+  githubToken: z.string().max(512).nullable().optional(),
 });
 
 // Public GitHub Webhook Receiver (authenticated via webhook_token + HMAC-SHA256 X-Hub-Signature-256)
@@ -227,189 +149,28 @@ gitRoutes.post('/api/git/import-repo', authMiddleware(), requireVerifiedEmail('s
   }
 
   const project = await c.env.DB.prepare(
-    `SELECT id, name FROM worker_projects WHERE id = ? AND organization_id = ?`
+    `SELECT id, name, main_module FROM worker_projects WHERE id = ? AND organization_id = ?`
   )
     .bind(parsed.data.projectId, auth.organizationId)
-    .first<{ id: string; name: string }>();
+    .first<{ id: string; name: string; main_module: string }>();
 
   if (!project) {
     return c.json({ error: 'Worker project not found' }, 404);
   }
 
-  const baseHeaders: Record<string, string> = {
-    'User-Agent': 'ClareOS-Control-Plane',
-    Accept: 'application/vnd.github+json',
-  };
-  if (parsed.data.githubToken?.trim()) {
-    baseHeaders.Authorization = `Bearer ${parsed.data.githubToken.trim()}`;
-  }
-
-  const archiveUrl = `https://api.github.com/repos/${parsed.data.repoFullName}/zipball/${encodeURIComponent(
-    parsed.data.ref
-  )}`;
-
-  const isAllowedGithubArchiveHost = (hostname: string) =>
-    hostname === 'github.com' ||
-    hostname === 'api.github.com' ||
-    hostname === 'codeload.github.com' ||
-    hostname.endsWith('.github.com') ||
-    hostname.endsWith('.githubusercontent.com');
-
   try {
-    const { response: res } = await safeOutboundFetch(archiveUrl, {
-      method: 'GET',
-      headers: baseHeaders,
-      timeoutMs: 15000,
-      allowRedirects: true,
-      maxRedirects: 3,
-      fetchImpl: c.env.fetchImpl,
-      dnsLookup: c.env.dnsLookup,
-      validateUrl: (rawUrl) => {
-        const check = validateUpstreamUrl(rawUrl, { allowCustomHttpsOrigin: true });
-        if (!check.valid || !check.hostname || !isAllowedGithubArchiveHost(check.hostname)) {
-          return {
-            valid: false,
-            error: 'Blocked unsafe or non-GitHub archive download URL or redirect target',
-          };
-        }
-        return check;
-      },
-      stripHeadersOnCrossOriginRedirect: ['authorization', 'cookie', 'x-api-key'],
+    const syncRes = await syncProjectFilesFromGithub(c.env, {
+      organizationId: auth.organizationId,
+      projectId: project.id,
+      mainModule: project.main_module,
+      repoFullName: parsed.data.repoFullName,
+      ref: parsed.data.ref,
+      subdir: parsed.data.subdir,
+      githubToken: parsed.data.githubToken,
+      pruneDeletedGitFiles: false,
+      validateAgainstMainModule: false,
+      managedSource: 'git',
     });
-
-    if (!res.ok) {
-      return c.json(
-        {
-          error: `GitHub returned HTTP ${res.status}. Ensure the repository "${parsed.data.repoFullName}" and branch "${parsed.data.ref}" exist (or provide a GitHub token for private repositories).`,
-        },
-        res.status === 404 ? 404 : 400
-      );
-    }
-
-    let subdirPrefix = '';
-    try {
-      subdirPrefix = normalizeSafeSubdirPrefix(parsed.data.subdir);
-    } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Invalid subdir' }, 400);
-    }
-
-    const buf = await readResponseBytesWithLimit(res, MAX_UPLOAD_BYTES);
-    const zip = await loadAndValidateZipArchive(buf);
-    const supportedExtensions = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.html', '.css', '.sql', '.toml'];
-    const now = new Date().toISOString();
-    const stagedFiles: Array<{
-      cleanPath: string;
-      mime: string;
-      sizeBytes: number;
-      contentText: string;
-      checksum: string;
-      r2Key: string;
-    }> = [];
-    let totalBytes = 0;
-
-    for (const [entryName, entry] of Object.entries(zip.files)) {
-      if (entry.dir) continue;
-      const rawEntryName = getRawZipEntryName(entry, entryName);
-      const normalizedRaw = rawEntryName.replace(/\\/g, '/');
-      if (
-        normalizedRaw.includes('\0') ||
-        normalizedRaw.startsWith('/') ||
-        /^[a-zA-Z]:/.test(normalizedRaw) ||
-        normalizedRaw.split('/').some((seg) => seg === '..')
-      ) {
-        continue;
-      }
-      // GitHub zipball prefixes all paths with "<owner>-<repo>-<sha>/"
-      const firstSlash = normalizedRaw.indexOf('/');
-      const strippedRoot = firstSlash >= 0 ? normalizedRaw.slice(firstSlash + 1) : normalizedRaw;
-      if (!strippedRoot) continue;
-      if (subdirPrefix && !strippedRoot.startsWith(subdirPrefix)) continue;
-
-      const relativePath = subdirPrefix ? strippedRoot.slice(subdirPrefix.length) : strippedRoot;
-      if (!relativePath || relativePath.startsWith('node_modules/') || relativePath.startsWith('.git/')) continue;
-      if (!supportedExtensions.some((ext) => relativePath.toLowerCase().endsWith(ext))) continue;
-
-      let cleanPath: string;
-      try {
-        cleanPath = sanitizeModulePath(relativePath);
-      } catch {
-        continue;
-      }
-
-      if (stagedFiles.length >= MAX_IMPORT_FILES) {
-        return c.json(
-          { error: `Repository exceeds maximum of ${MAX_IMPORT_FILES} supported files per project import` },
-          413
-        );
-      }
-
-      const { text: contentText, byteLength: sizeBytes } = await readSafeZipEntry(
-        entry,
-        cleanPath,
-        MAX_UPLOAD_BYTES - totalBytes
-      );
-      totalBytes += sizeBytes;
-
-      const r2Key = `orgs/${auth.organizationId}/projects/${project.id}/files/${cleanPath}`;
-      const mime = inferModuleContentType(cleanPath);
-      const checksum = sha256Hex(contentText);
-
-      stagedFiles.push({ cleanPath, mime, sizeBytes, contentText, checksum, r2Key });
-    }
-
-    if (stagedFiles.length === 0) {
-      return c.json({ error: 'No supported Worker source files (.ts, .js, .json, etc.) found in repository path' }, 400);
-    }
-
-    const existingRows = await c.env.DB.prepare(
-      `SELECT id, file_path FROM project_files WHERE project_id = ? AND organization_id = ?`
-    )
-      .bind(project.id, auth.organizationId)
-      .all<{ id: string; file_path: string }>();
-    const existingByPath = new Map(existingRows.results.map((r) => [r.file_path, r.id]));
-
-    for (const file of stagedFiles) {
-      await c.env.SOURCE_BUCKET.put(file.r2Key, file.contentText, {
-        httpMetadata: { contentType: file.mime },
-      });
-    }
-
-    const statements: D1PreparedStatementLike[] = [];
-    for (const file of stagedFiles) {
-      const existingId = existingByPath.get(file.cleanPath);
-      if (existingId) {
-        statements.push(
-          c.env.DB.prepare(
-            `UPDATE project_files SET content_type = ?, size_bytes = ?, checksum_sha256 = ?, content_text = ?, r2_key = ?, updated_at = ? WHERE id = ?`
-          ).bind(file.mime, file.sizeBytes, file.checksum, file.contentText, file.r2Key, now, existingId)
-        );
-      } else {
-        statements.push(
-          c.env.DB.prepare(
-            `INSERT INTO project_files (id, organization_id, project_id, file_path, content_type, size_bytes, checksum_sha256, content_text, r2_key, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).bind(
-            generateUuid(),
-            auth.organizationId,
-            project.id,
-            file.cleanPath,
-            file.mime,
-            file.sizeBytes,
-            file.checksum,
-            file.contentText,
-            file.r2Key,
-            now,
-            now
-          )
-        );
-      }
-    }
-    statements.push(
-      c.env.DB.prepare(`UPDATE worker_projects SET updated_at = ? WHERE id = ?`).bind(now, project.id)
-    );
-    await c.env.DB.batch(statements);
-
-    const importedFiles = stagedFiles.map((f) => ({ filePath: f.cleanPath, sizeBytes: f.sizeBytes }));
 
     await recordAuditLog(c.env, {
       organizationId: auth.organizationId,
@@ -419,13 +180,16 @@ gitRoutes.post('/api/git/import-repo', authMiddleware(), requireVerifiedEmail('s
       resourceId: project.id,
       status: 'success',
       ipAddress: getClientIp(c),
-      details: { repo: parsed.data.repoFullName, ref: parsed.data.ref, fileCount: importedFiles.length },
+      details: { repo: parsed.data.repoFullName, ref: parsed.data.ref, fileCount: syncRes.syncedCount },
     });
 
-    return c.json({ importedCount: importedFiles.length, files: importedFiles }, 201);
+    return c.json({ importedCount: syncRes.syncedCount, files: syncRes.files }, 201);
   } catch (err) {
     if (err instanceof ArchiveLimitExceededError || err instanceof ZipValidationError) {
       return c.json({ error: err.message }, err.status);
+    }
+    if (err instanceof GitSyncError) {
+      return c.json({ error: redactSecrets(err.message) }, err.httpStatus as 400 | 404 | 413 | 502);
     }
     return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'GitHub import failed') }, 400);
   }

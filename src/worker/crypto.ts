@@ -370,18 +370,24 @@ export function redactSecrets(input: string): string {
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
     .replace(/Basic\s+[A-Za-z0-9+/=]+/gi, 'Basic [REDACTED]')
     .replace(/([A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g, '[REDACTED_JWT]')
-    .replace(/(cfat_|cfoa_|v1\.[a-f0-9]{20,})/gi, '[REDACTED_CF_TOKEN]')
+    .replace(/(cfat_|cfoa_|cfrt_|cfut_|v1\.[a-f0-9]{20,})[A-Za-z0-9_-]*/gi, '[REDACTED_CF_TOKEN]')
+    .replace(/\bclsec_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_CLAREOS_SECRET]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,})\b/g, '[REDACTED_GITHUB_TOKEN]')
     .replace(/(https?:\/\/)([^:@\s/]+):([^@\s/]+)@/gi, '$1[REDACTED]@')
     .replace(
       /([?&](?:token|access_token|id_token|refresh_token|api_key|apikey|key|secret|client_secret|password|passwd|pwd|code|oauth_code|signature|sig|auth|session|session_id|sid|jwt|bearer|credential|private_key|x-amz-signature|x-amz-security-token)=)[^&#\s]*/gi,
       '$1[REDACTED]'
     )
     .replace(
-      /\b(client_secret|password|api_key|access_token|refresh_token|jwt_secret|session_token)=[^&\s]+/gi,
+      /\b(client_secret|password|api_key|access_token|refresh_token|jwt_secret|session_token|installation_secret|github_token)=[^&\s]+/gi,
       '$1=[REDACTED]'
     )
     .replace(
-      /\b(authorization|x-api-key|cookie|set-cookie)\s*:\s*[^\r\n]+/gi,
+      /("(?:installationSecret|handoffCode|codeVerifier|clientSecret|accessToken|refreshToken|apiToken|githubToken|signingSecret|webhookSecret)"\s*:\s*")[^"]*(")/gi,
+      '$1[REDACTED]$2'
+    )
+    .replace(
+      /\b(authorization|x-api-key|x-clareos-installation-secret|cookie|set-cookie)\s*:\s*[^\r\n]+/gi,
       '$1: [REDACTED]'
     );
 }

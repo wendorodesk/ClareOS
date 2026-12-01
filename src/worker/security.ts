@@ -115,6 +115,12 @@ export function getEncryptionKey(env: WorkerEnv): string {
     return configured;
   }
 
+  if (isProd) {
+    throw new Error(
+      'ENCRYPTION_KEY secret must be configured in production. Automatic D1/KV fallback encryption keys are disabled in production.'
+    );
+  }
+
   if (env.ALLOW_AUTO_ENCRYPTION_KEY === 'false') {
     throw new Error(
       'ENCRYPTION_KEY is not configured and ALLOW_AUTO_ENCRYPTION_KEY=false.'
@@ -276,6 +282,13 @@ export async function ensureAutoEncryptionKey(env: WorkerEnv): Promise<void> {
       throw new Error(check.error || 'Configured ENCRYPTION_KEY is invalid.');
     }
     return;
+  }
+
+  if (isProd) {
+    clearCachedAutoEncryptionKey();
+    throw new Error(
+      'ENCRYPTION_KEY secret must be configured in production. Automatic D1/KV key generation is refused in production.'
+    );
   }
 
   if (env.ALLOW_AUTO_ENCRYPTION_KEY === 'false') {

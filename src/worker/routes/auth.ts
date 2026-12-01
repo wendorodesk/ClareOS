@@ -143,7 +143,7 @@ function parseDeviceLabel(ua: string): string {
 }
 
 function getBaseAppUrl(c: Context<{ Bindings: WorkerEnv; Variables: AppVariables }>): string {
-  return resolveCanonicalAppBaseUrl(c, { requireInProduction: false });
+  return resolveCanonicalAppBaseUrl(c, { requireInProduction: true });
 }
 
 function getRpId(c: Context<{ Bindings: WorkerEnv; Variables: AppVariables }>): string {

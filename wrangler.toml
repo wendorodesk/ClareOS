@@ -47,14 +47,17 @@ crons = ["*/15 * * * *"]
 [vars]
 ENVIRONMENT = "production"
 ENCRYPTION_KEY_VERSION = "v1"
-ALLOW_AUTO_ENCRYPTION_KEY = "true"
+ALLOW_AUTO_ENCRYPTION_KEY = "false"
+ALLOW_NON_DURABLE_QUEUE = "true"
 DEPLOY_MAX_CONCURRENCY = "5"
 DEPLOY_MAX_RETRIES = "3"
 RATE_LIMIT_STRICT = "true"
+CLAREOS_BROKER_ENABLED = "false"
+CLAREOS_ALLOW_ENV_INSTALLATION_FALLBACK = "false"
 CLOUDFLARE_OAUTH_SCOPES = "openid profile email offline_access account:read workers-platform.read"
 
-# Optional & Recommended Production Secrets (`wrangler secret put <KEY>`):
-# - ENCRYPTION_KEY (optional; if omitted, ClareOS auto-generates and stores a durable 256-bit AES-GCM key in D1/KV)
+# Required & Recommended Production Secrets (`wrangler secret put <KEY>`):
+# - ENCRYPTION_KEY (REQUIRED in production; 256-bit 64-char hex or 32-byte base64 AES-GCM master key; auto-provisioned by `npm run deploy`)
 # - ENCRYPTION_KEY_PREVIOUS (optional comma-separated previous key(s) during zero-downtime key rotation)
 # - SESSION_SECRET (recommended HMAC-SHA256 secret)
 # - RESEND_API_KEY & EMAIL_FROM (or EMAIL_WEBHOOK_URL / EMAIL_WEBHOOK_SECRET) for password reset & verification emails

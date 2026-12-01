@@ -1,10 +1,50 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LocalD1Database } from '../src/runtime/d1-sqlite';
 import { sha256Hex } from '../src/worker/crypto';
 import { REQUIRED_MIGRATIONS } from '../src/worker/d1-bootstrap';
 
-function main() {
+/**
+ * Inspects a D1 SQL migration file for destructive operations unless wrapped in
+ * an explicit SQLite rebuild pattern (CREATE TABLE <t>_new -> INSERT -> DROP TABLE <t> -> RENAME).
+ */
+export function inspectMigrationSqlSafety(filename: string, sql: string): string[] {
+  const issues: string[] = [];
+  const stripped = sql
+    .replace(/--[^\r\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .trim();
+
+  if (!stripped) return issues;
+
+  if (/\bTRUNCATE\s+TABLE\b/i.test(stripped)) {
+    issues.push(`${filename}: TRUNCATE TABLE is forbidden in D1 migrations.`);
+  }
+
+  if (/\bALTER\s+TABLE\s+[`"[\w]+\s+DROP\s+COLUMN\b/i.test(stripped)) {
+    issues.push(`${filename}: ALTER TABLE ... DROP COLUMN is destructive and forbidden without explicit rebuild.`);
+  }
+
+  const dropTableMatches = Array.from(stripped.matchAll(/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([`"\w]+)/gi));
+  for (const match of dropTableMatches) {
+    const tableName = match[1].replace(/[`"]/g, '');
+    const rebuildRe = new RegExp(
+      `CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?["\`]?${tableName}_new["\`]?[\\s\\S]*` +
+        `INSERT\\s+(?:OR\\s+IGNORE\\s+)?INTO\\s+["\`]?${tableName}_new["\`]?[\\s\\S]*` +
+        `DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?["\`]?${tableName}["\`]?[\\s\\S]*` +
+        `ALTER\\s+TABLE\\s+["\`]?${tableName}_new["\`]?\\s+RENAME\\s+TO\\s+["\`]?${tableName}["\`]?`,
+      'i'
+    );
+    if (!rebuildRe.test(stripped)) {
+      issues.push(`${filename}: DROP TABLE "${tableName}" is unsafe outside a full *_new table rebuild.`);
+    }
+  }
+
+  return issues;
+}
+
+export function main() {
   const args = new Set(process.argv.slice(2));
   const migrationsDir = path.resolve(process.cwd(), 'migrations');
 
@@ -48,4 +88,11 @@ function main() {
   }
 }
 
-main();
+const isDirectEntry =
+  typeof process !== 'undefined' &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectEntry) {
+  main();
+}

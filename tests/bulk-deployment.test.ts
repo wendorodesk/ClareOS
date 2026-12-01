@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LocalD1Database } from '../src/runtime/d1-sqlite';
-import { ensureD1SchemaBootstrapped } from '../src/worker/d1-bootstrap';
+import { ensureD1SchemaBootstrapped, REQUIRED_MIGRATIONS } from '../src/worker/d1-bootstrap';
 import { ensureAutoEncryptionKey, getEncryptionKey } from '../src/worker/security';
 import { processDeploymentJob } from '../src/worker/services/deployment-engine';
 import { createTestEnv, registerTestUser } from './test-harness';
@@ -349,24 +349,14 @@ describe('Bulk Deployment Engine, Partial Failures, Retries, Idempotency & Rollb
     expect(tableSet.has('deployments')).toBe(true);
     expect(tableSet.has('worker_proxy_mappings')).toBe(true);
     expect(tableSet.has('worker_proxy_operations')).toBe(true);
+    expect(tableSet.has('_wm_source_blobs')).toBe(true);
+    expect(tableSet.has('cloudflare_oauth_connections')).toBe(true);
+    expect(tableSet.has('cloudflare_access_configs')).toBe(true);
 
     const migrations = await freshDb
       .prepare(`SELECT name FROM _wm_migrations ORDER BY name ASC`)
       .all<{ name: string }>();
-    expect(migrations.results.map((m) => m.name)).toEqual([
-      '0001_initial.sql',
-      '0002_worker_proxy.sql',
-      '0003_proxy_operations_and_metrics.sql',
-      '0004_platform_extensions.sql',
-      '0005_identity_and_rbac.sql',
-      '0006_rate_limits.sql',
-      '0007_jwt_rotation.sql',
-      '0008_auth_retention_indexes.sql',
-      '0009_webauthn_challenge_policy.sql',
-      '0010_deployment_reliability.sql',
-      '0011_queue_leases_and_attempts.sql',
-      '0012_security_and_reliability_hardening.sql',
-    ]);
+    expect(migrations.results.map((m) => m.name)).toEqual([...REQUIRED_MIGRATIONS]);
   });
 
   it('generates and persists durable fallback encryption key in APP_KV when ENCRYPTION_KEY is unset', async () => {

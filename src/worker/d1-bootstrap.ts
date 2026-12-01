@@ -14,6 +14,12 @@ export const REQUIRED_MIGRATIONS = [
   '0010_deployment_reliability.sql',
   '0011_queue_leases_and_attempts.sql',
   '0012_security_and_reliability_hardening.sql',
+  '0013_platform_integrations.sql',
+  '0014_central_broker_integration.sql',
+  '0015_broker_hardening.sql',
+  '0016_source_blobs.sql',
+  '0017_cloudflare_oauth_integrations.sql',
+  '0018_phase1_reliability_and_reconciliation.sql',
 ] as const;
 
 const bootstrapPromises = new WeakMap<object, Promise<void>>();
@@ -768,6 +774,238 @@ const MIGRATION_0012_TABLES: string[] = [
   )`,
 ];
 
+const MIGRATION_0013_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS auth_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('magic_link', 'email_otp')),
+    token_hash TEXT NOT NULL UNIQUE,
+    otp_hash TEXT,
+    organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 5,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    ip_address TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_auth_tokens_email ON auth_tokens(email, purpose, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at, consumed_at)`,
+  `CREATE TABLE IF NOT EXISTS cloudflare_oauth_pending (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    encrypted_access_token TEXT NOT NULL,
+    access_token_iv TEXT NOT NULL,
+    encrypted_refresh_token TEXT,
+    refresh_token_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    token_expires_at TEXT,
+    scopes TEXT NOT NULL,
+    oauth_redirect_uri TEXT,
+    subject_email TEXT,
+    accounts_json TEXT NOT NULL DEFAULT '[]',
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_oauth_pending_org ON cloudflare_oauth_pending(organization_id, expires_at)`,
+  `CREATE TABLE IF NOT EXISTS cloudflare_resources (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    resource_name TEXT NOT NULL,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    managed_by_clareos INTEGER NOT NULL DEFAULT 1,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(organization_id, cloudflare_account_id, resource_type, resource_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_resources_org_acct ON cloudflare_resources(organization_id, cloudflare_account_id, resource_type)`,
+  `CREATE TABLE IF NOT EXISTS cloudflare_access_configs (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    team_domain TEXT,
+    audience_tag TEXT,
+    allowed_idp_ids_json TEXT NOT NULL DEFAULT '[]',
+    auto_provision_role TEXT NOT NULL DEFAULT 'viewer',
+    updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS turnstile_used_tokens (
+    token_hash TEXT PRIMARY KEY,
+    action TEXT,
+    hostname TEXT,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_turnstile_used_expires ON turnstile_used_tokens(expires_at)`,
+  `CREATE TABLE IF NOT EXISTS deployment_provisioning_runs (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    cloudflare_account_id TEXT NOT NULL REFERENCES cloudflare_accounts(id) ON DELETE CASCADE,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    plan_json TEXT NOT NULL DEFAULT '{}',
+    results_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL CHECK (status IN ('planned', 'running', 'completed', 'failed')) DEFAULT 'planned',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_deploy_prov_runs_org ON deployment_provisioning_runs(organization_id, project_id, created_at DESC)`,
+];
+
+const MIGRATION_0014_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS broker_installations (
+    id TEXT PRIMARY KEY,
+    installation_id TEXT NOT NULL UNIQUE,
+    origin TEXT NOT NULL,
+    callback_url TEXT NOT NULL,
+    broker_base_url TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    label TEXT,
+    status TEXT NOT NULL CHECK (status IN ('unregistered', 'pending_verification', 'verified', 'revoked', 'migrated')) DEFAULT 'pending_verification',
+    verification_method TEXT CHECK (verification_method IN ('http_well_known', 'dns_txt')),
+    installation_secret_encrypted TEXT NOT NULL,
+    installation_secret_iv TEXT NOT NULL,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    verification_token_encrypted TEXT,
+    verification_token_iv TEXT,
+    challenge_expires_at TEXT,
+    verified_at TEXT,
+    last_secret_rotated_at TEXT,
+    updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_installations_status ON broker_installations(status, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS broker_oauth_states (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    installation_id TEXT NOT NULL,
+    state_hash TEXT NOT NULL UNIQUE,
+    nonce_encrypted TEXT NOT NULL,
+    nonce_iv TEXT NOT NULL,
+    code_verifier_encrypted TEXT NOT NULL,
+    code_verifier_iv TEXT NOT NULL,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    browser_binding_hash TEXT NOT NULL,
+    callback_url TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('connect_account', 'reconnect', 'upgrade_scopes')),
+    authorization_mode TEXT NOT NULL CHECK (authorization_mode IN ('connect_account', 'reconnect', 'upgrade_scopes')),
+    target_account_id TEXT REFERENCES cloudflare_accounts(id) ON DELETE SET NULL,
+    requested_scopes_json TEXT NOT NULL DEFAULT '[]',
+    requested_capabilities_json TEXT NOT NULL DEFAULT '[]',
+    confirm_high_risk INTEGER NOT NULL DEFAULT 0,
+    select_accounts INTEGER NOT NULL DEFAULT 0,
+    redirect_after TEXT,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_oauth_states_expires ON broker_oauth_states(expires_at, consumed_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_oauth_states_org ON broker_oauth_states(organization_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS broker_oauth_pending (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    installation_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('connect_account', 'reconnect', 'upgrade_scopes')),
+    authorization_mode TEXT NOT NULL CHECK (authorization_mode IN ('connect_account', 'reconnect', 'upgrade_scopes')),
+    target_account_id TEXT REFERENCES cloudflare_accounts(id) ON DELETE SET NULL,
+    cloudflare_sub TEXT NOT NULL,
+    email TEXT,
+    name TEXT,
+    two_factor_enabled INTEGER NOT NULL DEFAULT 0,
+    requested_scopes_json TEXT NOT NULL DEFAULT '[]',
+    requested_capabilities_json TEXT NOT NULL DEFAULT '[]',
+    granted_scopes_json TEXT NOT NULL DEFAULT '[]',
+    missing_scopes_json TEXT NOT NULL DEFAULT '[]',
+    scope_grant_status TEXT NOT NULL CHECK (scope_grant_status IN ('full', 'partial', 'unknown_omitted')) DEFAULT 'partial',
+    encrypted_access_token TEXT NOT NULL,
+    access_token_iv TEXT NOT NULL,
+    encrypted_refresh_token TEXT,
+    refresh_token_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    token_expires_at TEXT,
+    accounts_json TEXT NOT NULL DEFAULT '[]',
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_oauth_pending_org ON broker_oauth_pending(organization_id, expires_at)`,
+];
+
+const MIGRATION_0015_TABLES: string[] = [
+  `CREATE INDEX IF NOT EXISTS idx_broker_installations_origin ON broker_installations(origin, status, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_oauth_states_inst ON broker_oauth_states(installation_id, consumed_at, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_broker_oauth_pending_inst ON broker_oauth_pending(installation_id, consumed_at, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_accounts_broker_inst ON cloudflare_accounts(organization_id, broker_installation_id)`,
+];
+
+const MIGRATION_0016_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS _wm_source_blobs (
+    key TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    encoding TEXT NOT NULL DEFAULT 'utf8',
+    content_type TEXT,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_wm_source_blobs_updated ON _wm_source_blobs(updated_at)`,
+];
+
+const MIGRATION_0017_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS cloudflare_oauth_connections (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL DEFAULT 'cloudflare',
+    auth_method TEXT NOT NULL DEFAULT 'pkce_public',
+    status TEXT NOT NULL CHECK (status IN ('connected', 'expired', 'revoked', 'disconnected', 'error')) DEFAULT 'connected',
+    status_message TEXT,
+    subject_id TEXT,
+    subject_email TEXT,
+    subject_name TEXT,
+    requested_scopes_json TEXT NOT NULL DEFAULT '[]',
+    granted_scopes_json TEXT NOT NULL DEFAULT '[]',
+    requested_features_json TEXT NOT NULL DEFAULT '[]',
+    authorized_account_ids_json TEXT NOT NULL DEFAULT '[]',
+    authorized_accounts_json TEXT NOT NULL DEFAULT '[]',
+    encrypted_access_token TEXT,
+    access_token_iv TEXT,
+    encrypted_refresh_token TEXT,
+    refresh_token_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    token_expires_at TEXT,
+    redirect_uri TEXT,
+    connected_at TEXT NOT NULL,
+    last_synced_at TEXT,
+    last_refreshed_at TEXT,
+    revoked_at TEXT,
+    disconnected_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_oauth_conn_user_org ON cloudflare_oauth_connections(user_id, organization_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_oauth_conn_org ON cloudflare_oauth_connections(organization_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_cf_accounts_oauth_conn ON cloudflare_accounts(oauth_connection_id)`,
+];
+
+const MIGRATION_0018_TABLES: string[] = [
+  `UPDATE cloudflare_access_configs SET id = COALESCE(id, organization_id), created_at = COALESCE(created_at, updated_at) WHERE id IS NULL OR created_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_canary_rollouts_status_eval ON worker_canary_rollouts(status, last_evaluated_at, evaluation_lock_until)`,
+  `CREATE INDEX IF NOT EXISTS idx_proxy_mappings_status_health ON worker_proxy_mappings(status, last_health_check_at, health_check_lock_until)`,
+];
+
 async function ensureMigrationTrackingMetadata(db: D1DatabaseLike): Promise<void> {
   await db
     .prepare(
@@ -850,11 +1088,16 @@ export async function getSchemaMigrationStatus(db: D1DatabaseLike): Promise<{
   applied: string[];
   missing: string[];
 }> {
-  const existingTable = await db
-    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_wm_migrations'`)
-    .first<{ name: string }>();
+  const [wmTable, d1Table] = await Promise.all([
+    db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_wm_migrations'`)
+      .first<{ name: string }>(),
+    db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'`)
+      .first<{ name: string }>(),
+  ]);
 
-  if (!existingTable) {
+  if (!wmTable && !d1Table) {
     return {
       required: REQUIRED_MIGRATIONS,
       applied: [],
@@ -862,15 +1105,38 @@ export async function getSchemaMigrationStatus(db: D1DatabaseLike): Promise<{
     };
   }
 
-  const info = await db.prepare(`PRAGMA table_info(_wm_migrations)`).all<{ name: string }>();
-  const hasStatus = info.results.some((c) => c.name === 'status');
-  const rows = hasStatus
-    ? await db.prepare(`SELECT name, status FROM _wm_migrations`).all<{ name: string; status?: string }>()
-    : await db.prepare(`SELECT name FROM _wm_migrations`).all<{ name: string; status?: string }>();
+  const appliedSet = new Set<string>();
+  const failedSet = new Set<string>();
 
-  const appliedSet = new Set(
-    rows.results.filter((r) => !hasStatus || !r.status || r.status === 'applied').map((r) => r.name)
-  );
+  if (wmTable) {
+    const info = await db.prepare(`PRAGMA table_info(_wm_migrations)`).all<{ name: string }>();
+    const hasStatus = info.results.some((c) => c.name === 'status');
+    const rows = hasStatus
+      ? await db.prepare(`SELECT name, status FROM _wm_migrations`).all<{ name: string; status?: string }>()
+      : await db.prepare(`SELECT name FROM _wm_migrations`).all<{ name: string; status?: string }>();
+
+    for (const r of rows.results) {
+      if (hasStatus && r.status && r.status !== 'applied') {
+        failedSet.add(r.name);
+      } else {
+        appliedSet.add(r.name);
+      }
+    }
+  }
+
+  if (d1Table) {
+    const d1Rows = await db.prepare(`SELECT name FROM d1_migrations`).all<{ name: string }>();
+    for (const r of d1Rows.results) {
+      if (!failedSet.has(r.name)) {
+        appliedSet.add(r.name);
+      }
+    }
+  }
+
+  for (const failed of failedSet) {
+    appliedSet.delete(failed);
+  }
+
   const missing = REQUIRED_MIGRATIONS.filter((m) => !appliedSet.has(m));
   return {
     required: REQUIRED_MIGRATIONS,
@@ -1074,6 +1340,145 @@ async function performBootstrap(
       await ensureColumnExists(db, 'cloudflare_accounts', 'last_successful_sync_at', 'last_successful_sync_at TEXT');
       await ensureColumnExists(db, 'cloudflare_accounts', 'sync_partial_error', 'sync_partial_error TEXT');
       await runStatements(db, MIGRATION_0012_TABLES);
+    });
+
+    await executeMigrationStep('0013_platform_integrations.sql', MIGRATION_0013_TABLES, async () => {
+      await ensureColumnExists(db, 'cloudflare_accounts', 'oauth_redirect_uri', 'oauth_redirect_uri TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'granted_scopes_json', 'granted_scopes_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'permission_probe_json', 'permission_probe_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'last_permission_check_at', 'last_permission_check_at TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'selected_accounts_json', 'selected_accounts_json TEXT');
+      await runStatements(db, MIGRATION_0013_TABLES);
+    });
+
+    await executeMigrationStep('0014_central_broker_integration.sql', MIGRATION_0014_TABLES, async () => {
+      await runStatements(db, MIGRATION_0014_TABLES);
+      await ensureColumnExists(db, 'cloudflare_accounts', 'connection_origin', "connection_origin TEXT NOT NULL DEFAULT 'direct'");
+      await ensureColumnExists(db, 'cloudflare_accounts', 'broker_installation_id', 'broker_installation_id TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'cloudflare_sub', 'cloudflare_sub TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'requested_scopes_json', 'requested_scopes_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'missing_scopes_json', 'missing_scopes_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'requested_capabilities_json', 'requested_capabilities_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'granted_capabilities_json', 'granted_capabilities_json TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'scope_grant_status', 'scope_grant_status TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'upstream_revocation_status', 'upstream_revocation_status TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'upstream_revoked_at', 'upstream_revoked_at TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'upstream_revocation_error', 'upstream_revocation_error TEXT');
+      await db.prepare(`UPDATE cloudflare_accounts SET connection_origin = 'api_token' WHERE auth_type = 'api_token'`).run();
+    });
+
+    await executeMigrationStep('0015_broker_hardening.sql', MIGRATION_0015_TABLES, async () => {
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'organization_id',
+        'organization_id TEXT REFERENCES organizations(id) ON DELETE SET NULL'
+      );
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'previous_installation_secret_encrypted',
+        'previous_installation_secret_encrypted TEXT'
+      );
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'previous_installation_secret_iv',
+        'previous_installation_secret_iv TEXT'
+      );
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'pending_installation_secret_encrypted',
+        'pending_installation_secret_encrypted TEXT'
+      );
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'pending_installation_secret_iv',
+        'pending_installation_secret_iv TEXT'
+      );
+      await ensureColumnExists(db, 'broker_installations', 'rotation_state', "rotation_state TEXT NOT NULL DEFAULT 'idle'");
+      await ensureColumnExists(db, 'broker_installations', 'rotation_started_at', 'rotation_started_at TEXT');
+      await ensureColumnExists(db, 'broker_installations', 'rotation_lock_id', 'rotation_lock_id TEXT');
+      await ensureColumnExists(db, 'broker_installations', 'rotation_lock_until', 'rotation_lock_until TEXT');
+      await ensureColumnExists(db, 'broker_installations', 'revoked_at', 'revoked_at TEXT');
+      await ensureColumnExists(
+        db,
+        'broker_installations',
+        'deactivated_by',
+        'deactivated_by TEXT REFERENCES users(id) ON DELETE SET NULL'
+      );
+      await ensureColumnExists(db, 'broker_installations', 'deactivation_reason', 'deactivation_reason TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'refresh_lock_id', 'refresh_lock_id TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'refresh_lock_until', 'refresh_lock_until TEXT');
+      await runStatements(db, MIGRATION_0015_TABLES);
+    });
+
+    await executeMigrationStep('0016_source_blobs.sql', MIGRATION_0016_TABLES, async () => {
+      await runStatements(db, MIGRATION_0016_TABLES);
+    });
+
+    await executeMigrationStep('0017_cloudflare_oauth_integrations.sql', MIGRATION_0017_TABLES, async () => {
+      await ensureColumnExists(db, 'oauth_states', 'flow_source', "flow_source TEXT NOT NULL DEFAULT 'accounts'");
+      await ensureColumnExists(db, 'oauth_states', 'requested_features_json', "requested_features_json TEXT NOT NULL DEFAULT '[]'");
+      await ensureColumnExists(db, 'oauth_states', 'select_accounts', 'select_accounts INTEGER NOT NULL DEFAULT 0');
+      await ensureColumnExists(db, 'oauth_states', 'response_mode', "response_mode TEXT NOT NULL DEFAULT 'popup'");
+      await ensureColumnExists(db, 'oauth_states', 'target_connection_id', 'target_connection_id TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'oauth_connection_id', 'oauth_connection_id TEXT');
+      await ensureColumnExists(db, 'cloudflare_accounts', 'authorized_features_json', "authorized_features_json TEXT NOT NULL DEFAULT '[]'");
+      await runStatements(db, MIGRATION_0017_TABLES);
+    });
+
+    await executeMigrationStep('0018_phase1_reliability_and_reconciliation.sql', MIGRATION_0018_TABLES, async () => {
+      await ensureColumnExists(db, 'cloudflare_access_configs', 'id', 'id TEXT');
+      await ensureColumnExists(
+        db,
+        'cloudflare_access_configs',
+        'enforce_admin_routes',
+        'enforce_admin_routes INTEGER NOT NULL DEFAULT 0'
+      );
+      await ensureColumnExists(
+        db,
+        'cloudflare_access_configs',
+        'auto_provision_users',
+        'auto_provision_users INTEGER NOT NULL DEFAULT 0'
+      );
+      await ensureColumnExists(
+        db,
+        'cloudflare_access_configs',
+        'created_by',
+        'created_by TEXT REFERENCES users(id) ON DELETE SET NULL'
+      );
+      await ensureColumnExists(db, 'cloudflare_access_configs', 'created_at', 'created_at TEXT');
+
+      await ensureColumnExists(db, 'project_git_triggers', 'encrypted_github_token', 'encrypted_github_token TEXT');
+      await ensureColumnExists(db, 'project_git_triggers', 'github_token_iv', 'github_token_iv TEXT');
+      await ensureColumnExists(db, 'project_git_triggers', 'last_sync_status', 'last_sync_status TEXT');
+      await ensureColumnExists(db, 'project_git_triggers', 'last_sync_error', 'last_sync_error TEXT');
+      await ensureColumnExists(db, 'project_git_triggers', 'last_synced_at', 'last_synced_at TEXT');
+      await ensureColumnExists(db, 'project_files', 'managed_source', "managed_source TEXT NOT NULL DEFAULT 'manual'");
+      await ensureColumnExists(db, 'git_webhook_deliveries', 'synced_files_count', 'synced_files_count INTEGER');
+      await ensureColumnExists(db, 'git_webhook_deliveries', 'revision_id', 'revision_id TEXT');
+
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'evaluation_lock_id', 'evaluation_lock_id TEXT');
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'evaluation_lock_until', 'evaluation_lock_until TEXT');
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'last_metric_source', 'last_metric_source TEXT');
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'last_error_rate_percent', 'last_error_rate_percent REAL');
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'last_sample_count', 'last_sample_count INTEGER NOT NULL DEFAULT 0');
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'health_state', "health_state TEXT NOT NULL DEFAULT 'healthy'");
+      await ensureColumnExists(db, 'worker_canary_rollouts', 'degradation_alert_sent_at', 'degradation_alert_sent_at TEXT');
+
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'last_health_failure_category', 'last_health_failure_category TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'last_health_diagnostics_json', 'last_health_diagnostics_json TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'health_check_lock_id', 'health_check_lock_id TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'health_check_lock_until', 'health_check_lock_until TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'unhealthy_alert_sent_at', 'unhealthy_alert_sent_at TEXT');
+      await ensureColumnExists(db, 'worker_proxy_mappings', 'last_health_transition_at', 'last_health_transition_at TEXT');
+      await ensureColumnExists(db, 'worker_proxy_health_checks', 'failure_category', 'failure_category TEXT');
+      await ensureColumnExists(db, 'worker_proxy_health_checks', 'diagnostics_json', 'diagnostics_json TEXT');
+
+      await runStatements(db, MIGRATION_0018_TABLES);
     });
   } finally {
     await releaseMigrationLock(db, holderId);
