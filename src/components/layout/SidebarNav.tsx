@@ -13,18 +13,19 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { SavedWorkspaceItem, SidebarMode } from '../../lib/preferences';
+import type { ExperienceMode, SavedWorkspaceItem, SidebarMode } from '../../lib/preferences';
 import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../../types/api';
 import { BrandMark, BrandWordmark } from '../ui/BrandMark';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { MobileTabletDrawer, TabletSidebarRail } from './MobileTabletNav';
-import { getInitials, NAV_SECTIONS, type NavTab } from './navigation';
+import { getInitials, getNavSectionsForMode, type NavTab } from './navigation';
 
 interface SidebarNavItemsProps {
   activeTab: NavTab;
   activeDocPath: string;
   compactRail: boolean;
+  experienceMode: ExperienceMode;
   favorites: SavedWorkspaceItem[];
   collapsedSections: Record<string, boolean>;
   getNavItemCount: (id: NavTab) => number | null;
@@ -38,6 +39,7 @@ function SidebarNavItems({
   activeTab,
   activeDocPath,
   compactRail,
+  experienceMode,
   favorites,
   collapsedSections,
   getNavItemCount,
@@ -46,6 +48,7 @@ function SidebarNavItems({
   onOpenDoc,
   onToggleFavorite,
 }: SidebarNavItemsProps) {
+  const sections = getNavSectionsForMode(experienceMode);
   return (
     <nav
       aria-label="Workspace navigation"
@@ -97,7 +100,7 @@ function SidebarNavItems({
         </div>
       )}
 
-      {NAV_SECTIONS.map((section, sectionIndex) => {
+      {sections.map((section, sectionIndex) => {
         const collapsed = !compactRail && Boolean(collapsedSections[section.id]);
         const SectionIcon = section.icon;
         return (
@@ -211,6 +214,7 @@ interface WorkspaceSidebarProps {
   organizations: OrganizationMembership[];
   switchingOrg: boolean;
   sidebarMode: SidebarMode;
+  experienceMode?: ExperienceMode;
   mobileMenuOpen: boolean;
   tabletRailCollapsed: boolean;
   activeTab: NavTab;
@@ -221,6 +225,7 @@ interface WorkspaceSidebarProps {
   themePreference: ThemePreference;
   getNavItemCount: (id: NavTab) => number | null;
   onUpdateSidebarMode: (next: SidebarMode) => void;
+  onChangeExperienceMode?: (next: ExperienceMode) => void;
   onOpenMobileMenu: () => void;
   onCloseMobileMenu: () => void;
   onToggleTabletRail: () => void;
@@ -241,6 +246,7 @@ export function WorkspaceSidebar({
   organizations,
   switchingOrg,
   sidebarMode,
+  experienceMode = 'developer',
   mobileMenuOpen,
   tabletRailCollapsed,
   activeTab,
@@ -251,6 +257,7 @@ export function WorkspaceSidebar({
   themePreference,
   getNavItemCount,
   onUpdateSidebarMode,
+  onChangeExperienceMode,
   onOpenMobileMenu,
   onCloseMobileMenu,
   onToggleTabletRail,
@@ -385,6 +392,37 @@ export function WorkspaceSidebar({
                 </button>
               </div>
 
+              {onChangeExperienceMode && (
+                <div
+                  role="group"
+                  aria-label="Workspace view mode"
+                  className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeExperienceMode('guided')}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      experienceMode === 'guided'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Guided
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeExperienceMode('developer')}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      experienceMode === 'developer'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Developer
+                  </button>
+                </div>
+              )}
+
               {organizations.length > 1 && (
                 <div>
                   <label
@@ -416,6 +454,7 @@ export function WorkspaceSidebar({
             activeTab={activeTab}
             activeDocPath={activeDocPath}
             compactRail={isSidebarCollapsed}
+            experienceMode={experienceMode}
             favorites={favorites}
             collapsedSections={collapsedSections}
             getNavItemCount={getNavItemCount}
@@ -548,6 +587,7 @@ export function WorkspaceSidebar({
       <TabletSidebarRail
         user={user}
         activeTab={activeTab}
+        experienceMode={experienceMode}
         activeNotificationCount={activeNotificationCount}
         themePreference={themePreference}
         collapsed={tabletRailCollapsed}
@@ -567,6 +607,7 @@ export function WorkspaceSidebar({
         switchingOrg={switchingOrg}
         activeTab={activeTab}
         activeDocPath={activeDocPath}
+        experienceMode={experienceMode}
         favorites={favorites}
         collapsedSections={collapsedSections}
         activeNotificationCount={activeNotificationCount}
@@ -578,6 +619,7 @@ export function WorkspaceSidebar({
         onSwitchOrg={onSwitchOrg}
         onToggleSection={onToggleSection}
         onSetAllSectionsCollapsed={onSetAllSectionsCollapsed}
+        onChangeExperienceMode={onChangeExperienceMode}
         onNavigateTab={onNavigateTab}
         onOpenDoc={onOpenDoc}
         onToggleFavorite={onToggleFavorite}

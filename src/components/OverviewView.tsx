@@ -2,6 +2,7 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  AppWindow,
   ArrowRight,
   BookOpen,
   CheckCircle2,
@@ -218,6 +219,14 @@ export function OverviewView({
                 <span>Setup Checklist</span>
               </Button>
             )}
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => onNavigate('sites_apps')}
+            >
+              <AppWindow className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sites &amp; Apps</span>
+            </Button>
             <Button
               variant="outline"
               size="md"
@@ -527,6 +536,23 @@ export function OverviewView({
                 <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Connect Account</div>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
                   Add API token or OAuth credential
+                </p>
+              </div>
+            </Card>
+
+            <Card
+              variant="neutral"
+              padding="sm"
+              onClick={() => onNavigate('sites_apps')}
+              className="flex flex-col justify-between gap-3"
+            >
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.emerald}`}>
+                <AppWindow className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Sites &amp; Apps</div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                  Readiness, health checks &amp; guided launch
                 </p>
               </div>
             </Card>

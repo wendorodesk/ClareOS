@@ -120,3 +120,24 @@ export function saveTabletRailCollapsed(collapsed: boolean): void {
   }
 }
 
+export type ExperienceMode = 'guided' | 'developer';
+
+const EXPERIENCE_MODE_KEY = 'wm_experience_mode';
+
+export function getSavedExperienceMode(): ExperienceMode {
+  if (typeof window === 'undefined') return 'guided';
+  const saved = window.localStorage.getItem(EXPERIENCE_MODE_KEY);
+  if (saved === 'guided' || saved === 'developer') {
+    return saved;
+  }
+  return 'guided';
+}
+
+export function saveExperienceMode(mode: ExperienceMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(EXPERIENCE_MODE_KEY, mode);
+  } catch {
+    // Ignore storage quota errors
+  }
+}

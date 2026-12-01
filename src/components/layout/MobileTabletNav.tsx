@@ -21,12 +21,12 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { SavedWorkspaceItem } from '../../lib/preferences';
+import type { ExperienceMode, SavedWorkspaceItem } from '../../lib/preferences';
 import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../../types/api';
 import { BrandMark, BrandWordmark } from '../ui/BrandMark';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
-import { ALL_NAV_ITEMS, getInitials, NAV_SECTIONS, type NavTab } from './navigation';
+import { ALL_NAV_ITEMS, getInitials, getNavSectionsForMode, type NavTab } from './navigation';
 
 interface MobileTabletHeaderProps {
   user: AuthUser;
@@ -218,6 +218,7 @@ export function MobileTabletHeader({
 interface TabletSidebarRailProps {
   user: AuthUser;
   activeTab: NavTab;
+  experienceMode?: ExperienceMode;
   activeNotificationCount: number;
   themePreference: ThemePreference;
   collapsed: boolean;
@@ -233,6 +234,7 @@ interface TabletSidebarRailProps {
 export function TabletSidebarRail({
   user,
   activeTab,
+  experienceMode = 'developer',
   activeNotificationCount,
   themePreference,
   collapsed,
@@ -246,6 +248,7 @@ export function TabletSidebarRail({
 }: TabletSidebarRailProps) {
   if (collapsed) return null;
   const userInitials = getInitials(user.fullName || user.email);
+  const navSections = getNavSectionsForMode(experienceMode);
 
   return (
     <aside
@@ -291,7 +294,7 @@ export function TabletSidebarRail({
         aria-label="Tablet workspace rail navigation"
         className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-2 py-2 space-y-1.5"
       >
-        {NAV_SECTIONS.map((section, sectionIdx) => (
+        {navSections.map((section, sectionIdx) => (
           <div key={section.id} className="space-y-1">
             {sectionIdx > 0 && <div className="h-px w-7 mx-auto bg-zinc-200/85 dark:bg-zinc-800 my-1.5" />}
             {section.items.map((item) => {
@@ -479,6 +482,7 @@ interface MobileTabletDrawerProps {
   switchingOrg: boolean;
   activeTab: NavTab;
   activeDocPath: string;
+  experienceMode?: ExperienceMode;
   favorites: SavedWorkspaceItem[];
   collapsedSections: Record<string, boolean>;
   activeNotificationCount: number;
@@ -490,6 +494,7 @@ interface MobileTabletDrawerProps {
   onSwitchOrg: (organizationId: string) => void;
   onToggleSection: (sectionId: string) => void;
   onSetAllSectionsCollapsed?: (collapsed: boolean) => void;
+  onChangeExperienceMode?: (next: ExperienceMode) => void;
   onNavigateTab: (tab: NavTab) => void;
   onOpenDoc: (docPath: string) => void;
   onToggleFavorite?: (entry: Omit<SavedWorkspaceItem, 'timestamp'>) => void;
@@ -504,6 +509,7 @@ export function MobileTabletDrawer({
   switchingOrg,
   activeTab,
   activeDocPath,
+  experienceMode = 'developer',
   favorites,
   collapsedSections,
   activeNotificationCount,
@@ -515,6 +521,7 @@ export function MobileTabletDrawer({
   onSwitchOrg,
   onToggleSection,
   onSetAllSectionsCollapsed,
+  onChangeExperienceMode,
   onNavigateTab,
   onOpenDoc,
   onToggleFavorite,
@@ -523,7 +530,8 @@ export function MobileTabletDrawer({
 }: MobileTabletDrawerProps) {
   if (!open) return null;
   const userInitials = getInitials(user.fullName || user.email);
-  const allCollapsed = NAV_SECTIONS.every((section) => Boolean(collapsedSections[section.id]));
+  const navSections = getNavSectionsForMode(experienceMode);
+  const allCollapsed = navSections.every((section) => Boolean(collapsedSections[section.id]));
 
   return (
     <div
@@ -656,6 +664,37 @@ export function MobileTabletDrawer({
             </div>
           )}
 
+          {onChangeExperienceMode && (
+            <div
+              role="group"
+              aria-label="Workspace view mode"
+              className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeExperienceMode('guided')}
+                className={`px-2 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  experienceMode === 'guided'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                Guided Mode
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeExperienceMode('developer')}
+                className={`px-2 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  experienceMode === 'developer'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                Developer Mode
+              </button>
+            </div>
+          )}
+
           {/* Menu Header + Expand/Collapse All */}
           <div className="px-1 flex items-center justify-between gap-2">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -683,7 +722,7 @@ export function MobileTabletDrawer({
           </div>
 
           <div className="space-y-2">
-            {NAV_SECTIONS.map((section) => {
+            {navSections.map((section) => {
               const SectionIcon = section.icon;
               const collapsed = Boolean(collapsedSections[section.id]);
               const containsActiveTab = section.items.some((item) => item.id === activeTab);

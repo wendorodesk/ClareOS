@@ -35,6 +35,9 @@ const OverviewView = lazy(() => import('./components/OverviewView').then((m) => 
 const ProjectsView = lazy(() => import('./components/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const ResourcesView = lazy(() => import('./components/ResourcesView').then((m) => ({ default: m.ResourcesView })));
 const SecurityCenterView = lazy(() => import('./components/SecurityCenterView').then((m) => ({ default: m.SecurityCenterView })));
+const SitesAppsView = lazy(() =>
+  import('./components/sites/SitesAppsView').then((m) => ({ default: m.SitesAppsView }))
+);
 const WorkerProxyView = lazy(() => import('./components/WorkerProxyView').then((m) => ({ default: m.WorkerProxyView })));
 const WorkersView = lazy(() => import('./components/WorkersView').then((m) => ({ default: m.WorkersView })));
 import {
@@ -43,6 +46,7 @@ import {
   type EmailVerificationStatus,
 } from './lib/email-verification';
 import {
+  getSavedExperienceMode,
   getSavedSidebarMode,
   getSavedTabletRailCollapsed,
   isOnboardingDismissed,
@@ -50,11 +54,13 @@ import {
   loadFavorites,
   loadRecentItems,
   saveCollapsedSections,
+  saveExperienceMode,
   saveFavorites,
   saveRecentItems,
   saveSidebarMode,
   saveTabletRailCollapsed,
   setOnboardingDismissed as persistOnboardingDismissed,
+  type ExperienceMode,
   type SavedWorkspaceItem,
   type SidebarMode,
 } from './lib/preferences';
@@ -103,6 +109,7 @@ function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => getSavedSidebarMode());
+  const [experienceMode, setExperienceMode] = useState<ExperienceMode>(() => getSavedExperienceMode());
   const [tabletRailCollapsed, setTabletRailCollapsed] = useState<boolean>(() => getSavedTabletRailCollapsed());
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() =>
     loadCollapsedSections()
@@ -130,6 +137,10 @@ function AppShell() {
     }
   });
   const [preselectedDeployProjectId, setPreselectedDeployProjectId] = useState<string | null>(null);
+  const [preselectedProjectId, setPreselectedProjectId] = useState<string | null>(null);
+  const [preselectedProjectSubTab, setPreselectedProjectSubTab] = useState<
+    'code' | 'wrangler' | 'bindings' | 'builds' | 'settings' | null
+  >(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
   const [allDocs, setAllDocs] = useState<DocEntry[]>([]);
@@ -314,6 +325,11 @@ function AppShell() {
   const updateSidebarMode = useCallback((next: SidebarMode) => {
     setSidebarMode(next);
     saveSidebarMode(next);
+  }, []);
+
+  const updateExperienceMode = useCallback((next: ExperienceMode) => {
+    setExperienceMode(next);
+    saveExperienceMode(next);
   }, []);
 
   const refreshNotifications = useCallback(async () => {
@@ -735,6 +751,28 @@ function AppShell() {
         },
       },
       {
+        id: 'action:mode-guided',
+        category: 'Action',
+        title: 'Switch to Guided Workspace Mode',
+        subtitle: 'Organize navigation into 8 beginner-friendly lifecycle hubs',
+        keywords: 'mode guided beginner navigation hubs',
+        onSelect: () => {
+          updateExperienceMode('guided');
+          setPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action:mode-developer',
+        category: 'Action',
+        title: 'Switch to Developer Workspace Mode',
+        subtitle: 'Show full modular navigation for technical workflows',
+        keywords: 'mode developer advanced modules navigation',
+        onSelect: () => {
+          updateExperienceMode('developer');
+          setPaletteOpen(false);
+        },
+      },
+      {
         id: 'action:notifications',
         category: 'Action',
         title: 'Open Notification Center',
@@ -817,6 +855,7 @@ function AppShell() {
     openDoc,
     navigateToTab,
     updateSidebarMode,
+    updateExperienceMode,
   ]);
 
   const filteredPalette = useMemo(() => {
@@ -883,7 +922,7 @@ function AppShell() {
   const getNavItemCount = (id: NavTab): number | null => {
     if (id === 'accounts' && accounts.length > 0) return accounts.length;
     if (id === 'workers' && metrics && metrics.totalWorkers > 0) return metrics.totalWorkers;
-    if (id === 'projects' && projects.length > 0) return projects.length;
+    if ((id === 'projects' || id === 'sites_apps') && projects.length > 0) return projects.length;
     return null;
   };
 
@@ -966,6 +1005,7 @@ function AppShell() {
         organizations={organizations}
         switchingOrg={switchingOrg}
         sidebarMode={sidebarMode}
+        experienceMode={experienceMode}
         mobileMenuOpen={mobileMenuOpen}
         tabletRailCollapsed={tabletRailCollapsed}
         activeTab={activeTab}
@@ -976,6 +1016,7 @@ function AppShell() {
         themePreference={themePreference}
         getNavItemCount={getNavItemCount}
         onUpdateSidebarMode={updateSidebarMode}
+        onChangeExperienceMode={updateExperienceMode}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onCloseMobileMenu={() => setMobileMenuOpen(false)}
         onToggleTabletRail={toggleTabletRail}
@@ -1184,12 +1225,37 @@ function AppShell() {
             />
           )}
 
+          {activeTab === 'sites_apps' && (
+            <SitesAppsView
+              accounts={accounts}
+              projects={projects}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              experienceMode={experienceMode}
+              onChangeExperienceMode={updateExperienceMode}
+              onRefreshWorkspace={refreshWorkspace}
+              onNavigateTab={navigateToTab}
+              onOpenProjectSection={(projId, section) => {
+                setPreselectedProjectId(projId);
+                setPreselectedProjectSubTab(section);
+                navigateToTab('projects');
+              }}
+              onOpenDeploymentsForProject={(projId) => {
+                setPreselectedDeployProjectId(projId);
+                navigateToTab('deployments');
+              }}
+              onOpenDoc={openDoc}
+            />
+          )}
+
           {activeTab === 'projects' && (
             <ProjectsView
               projects={projects}
               accounts={accounts}
               userRole={user.role}
               userPermissions={user.permissions}
+              preselectedProjectId={preselectedProjectId}
+              initialSubTab={preselectedProjectSubTab}
               onRefresh={refreshWorkspace}
               onOpenDoc={openDoc}
               onNavigateToDeploy={(projId) => {

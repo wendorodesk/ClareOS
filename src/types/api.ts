@@ -1713,6 +1713,328 @@ export interface WranglerWorkspaceResponse {
   }>;
 }
 
+export type ReadinessStatus =
+  | 'ready'
+  | 'needs_attention'
+  | 'blocked'
+  | 'not_configured'
+  | 'verification_unavailable';
+
+export type WebsiteHealthStatus = 'succeeded' | 'failed' | 'unavailable' | 'not_run';
+
+export type OnboardingWorkflowStatus = 'in_progress' | 'completed' | 'paused';
+
+export type OnboardingStepKey =
+  | 'create_connect_app'
+  | 'git_repository'
+  | 'cloudflare_account'
+  | 'inspect_config'
+  | 'resources_bindings'
+  | 'domain_routing'
+  | 'validate_readiness'
+  | 'review_plan'
+  | 'confirm_deployment'
+  | 'verify_deployment';
+
+export type OnboardingStepState =
+  | 'completed'
+  | 'in_progress'
+  | 'required'
+  | 'optional'
+  | 'blocked'
+  | 'unverified'
+  | 'skipped';
+
+export interface PlainLanguageTranslation {
+  message: string;
+  recoverySteps: string[];
+}
+
+export interface SiteAppReadinessItem {
+  pillar:
+    | 'configuration'
+    | 'bindings'
+    | 'account_access'
+    | 'build'
+    | 'deployment'
+    | 'domain_routing'
+    | 'security'
+    | 'monitoring_health';
+  label: string;
+  status: ReadinessStatus;
+  summary: string;
+  detail: string;
+  recoveryGuidance: string | null;
+  actionLabel?: string;
+  actionTarget?: string;
+}
+
+export interface SiteAppReadinessReport {
+  projectId: string;
+  projectName: string;
+  environmentName: string;
+  overallStatus: ReadinessStatus;
+  checkedAt: string;
+  counts: {
+    ready: number;
+    needsAttention: number;
+    blocked: number;
+    notConfigured: number;
+    verificationUnavailable: number;
+    total: number;
+  };
+  items: SiteAppReadinessItem[];
+}
+
+export interface SiteAppCandidateUrl {
+  url: string;
+  sourceType: 'custom_domain' | 'workers_dev' | 'proxy' | 'route' | 'manual';
+  label: string;
+  accountId?: string | null;
+  zoneId?: string | null;
+  mappingId?: string | null;
+}
+
+export interface SiteAppHealthCheckRecord {
+  id: string;
+  projectId: string;
+  targetUrl: string;
+  sourceType: 'custom_domain' | 'workers_dev' | 'proxy' | 'route' | 'manual';
+  checkStatus: 'succeeded' | 'failed' | 'unavailable';
+  httpStatus: number | null;
+  responseTimeMs: number | null;
+  sslStatus: string | null;
+  dnsStatus: string | null;
+  routeStatus: string | null;
+  errorMessage: string | null;
+  diagnostics: Record<string, unknown>;
+  checkedBy: string | null;
+  checkedAt: string;
+}
+
+export interface SiteAppHealthSummary {
+  projectId: string;
+  status: WebsiteHealthStatus;
+  statusLabel: string;
+  statusExplanation: string;
+  latestCheck: SiteAppHealthCheckRecord | null;
+  lastSuccessfulCheck: SiteAppHealthCheckRecord | null;
+  recentFailures: SiteAppHealthCheckRecord[];
+  history: SiteAppHealthCheckRecord[];
+  candidateUrls: SiteAppCandidateUrl[];
+}
+
+export interface SiteAppOnboardingStep {
+  stepNumber: number;
+  key: OnboardingStepKey;
+  title: string;
+  description: string;
+  required: boolean;
+  status: OnboardingStepState;
+  detail: string;
+  plainLanguageError: string | null;
+  recoveryGuidance: string[];
+}
+
+export interface SiteAppOnboardingRecord {
+  id: string;
+  organizationId: string;
+  projectId: string | null;
+  appName: string | null;
+  status: OnboardingWorkflowStatus;
+  currentStep: number;
+  skippedSteps: OnboardingStepKey[];
+  stepData: Record<string, unknown>;
+  lastError: string | null;
+  lastErrorTranslated: PlainLanguageTranslation | null;
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface SiteAppOnboardingSnapshot {
+  record: SiteAppOnboardingRecord | null;
+  effectiveStatus: OnboardingWorkflowStatus;
+  suggestedNextStep: number;
+  completedCount: number;
+  totalSteps: number;
+  steps: SiteAppOnboardingStep[];
+}
+
+export interface SiteAppActivityEvent {
+  id: string;
+  timestamp: string;
+  category: 'application' | 'git' | 'configuration' | 'resources' | 'build' | 'deployment' | 'domain' | 'health' | 'audit';
+  action: string;
+  title: string;
+  summary: string;
+  status: 'success' | 'warning' | 'error' | 'info';
+  actorName: string | null;
+  actorEmail: string | null;
+  sourceType: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface SiteAppSummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  mainModule: string;
+  compatibilityDate: string;
+  observabilityEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  git: {
+    connected: boolean;
+    repoFullName: string | null;
+    branchPattern: string | null;
+    environmentName: string | null;
+    enabled: boolean;
+    lastTriggeredAt: string | null;
+    lastSyncStatus: string | null;
+    lastSyncError: string | null;
+  };
+  cloudflare: {
+    accounts: Array<{
+      accountId: string;
+      accountName: string;
+      alias: string | null;
+      cfAccountId: string;
+      accountStatus: string;
+      scriptName: string;
+      workersDevUrl: string | null;
+      workersDevEnabled: boolean;
+      activeVersionId: string | null;
+      deployedAt: string | null;
+      externalChangeDetected: boolean;
+    }>;
+    primaryAccountId: string | null;
+    primaryAccountName: string | null;
+    primaryScriptName: string;
+  };
+  deployment: {
+    status: string;
+    environmentName: string | null;
+    cfVersionId: string | null;
+    cfDeploymentId: string | null;
+    revisionNumber: number | null;
+    commitMessage: string | null;
+    lastDeployedAt: string | null;
+    durationMs: number | null;
+    errorMessage: string | null;
+    errorGuidance: PlainLanguageTranslation | null;
+    workersDevUrl: string | null;
+  };
+  routing: {
+    status: 'active_custom_domain' | 'workers_dev_only' | 'pending_dns' | 'error' | 'not_configured';
+    primaryUrl: string | null;
+    candidateUrls: SiteAppCandidateUrl[];
+    domainMappingsCount: number;
+    proxyMappingsCount: number;
+    customDomains: Array<{
+      id: string;
+      hostname: string;
+      routePattern: string;
+      status: string;
+      zoneId: string;
+      accountId: string;
+      lastVerifiedAt: string | null;
+    }>;
+  };
+  bindings: {
+    totalCount: number;
+    unlinkedCount: number;
+    unapprovedCount: number;
+    missingDeclaredCount: number;
+    readinessStatus: ReadinessStatus;
+    summary: string;
+    latestProvisioningStatus: string | null;
+    latestProvisioningAt: string | null;
+  };
+  build: {
+    readiness: BuildManifestInspection['readiness'];
+    hasPackageJson: boolean;
+    requiresExternalBuild: boolean;
+    configuredBuildCommand: string | null;
+    runnerConfigured: boolean;
+    latestBuildStatus: string | null;
+    latestBuildAt: string | null;
+    summary: string;
+  };
+  health: {
+    status: WebsiteHealthStatus;
+    statusLabel: string;
+    targetUrl: string | null;
+    httpStatus: number | null;
+    responseTimeMs: number | null;
+    sslStatus: string | null;
+    dnsStatus: string | null;
+    routeStatus: string | null;
+    lastCheckedAt: string | null;
+    lastSuccessfulAt: string | null;
+    recentFailureCount: number;
+    errorMessage: string | null;
+  };
+  readinessSummary: {
+    overallStatus: ReadinessStatus;
+    readyCount: number;
+    attentionCount: number;
+    blockedCount: number;
+    notConfiguredCount: number;
+    unavailableCount: number;
+    totalPillars: number;
+  };
+  onboarding: {
+    hasRecord: boolean;
+    status: OnboardingWorkflowStatus;
+    currentStep: number;
+    completedCount: number;
+    totalSteps: number;
+  };
+}
+
+export interface UnlinkedWorkerSummary {
+  inventoryId: string;
+  accountId: string;
+  accountName: string;
+  accountStatus: string;
+  scriptName: string;
+  workersDevUrl: string | null;
+  workersDevEnabled: boolean;
+  compatibilityDate: string | null;
+  lastSyncedAt: string;
+}
+
+export interface SitesAppsListResponse {
+  apps: SiteAppSummary[];
+  onboardingDrafts: SiteAppOnboardingRecord[];
+  unlinkedWorkers: UnlinkedWorkerSummary[];
+  summary: {
+    totalApps: number;
+    deployedApps: number;
+    attentionApps: number;
+    notCheckedApps: number;
+    healthyApps: number;
+    pausedOnboardingCount: number;
+  };
+}
+
+export interface SiteAppOverviewResponse {
+  app: SiteAppSummary;
+  readiness: SiteAppReadinessReport;
+  healthSummary: SiteAppHealthSummary;
+  onboarding: SiteAppOnboardingSnapshot;
+  activity: SiteAppActivityEvent[];
+  auditIncluded: boolean;
+  manifest: BuildManifestInspection;
+  runnerConfig: BuildRunnerPublicConfig;
+  recentBuildRuns: BuildRunRecord[];
+}
+
+
 
 
 

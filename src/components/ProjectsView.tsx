@@ -50,6 +50,8 @@ interface ProjectsViewProps {
   accounts: CloudflareAccount[];
   userRole: Role;
   userPermissions?: PermissionKey[];
+  preselectedProjectId?: string | null;
+  initialSubTab?: 'code' | 'wrangler' | 'bindings' | 'builds' | 'settings' | null;
   onRefresh: () => Promise<void>;
   onNavigateToDeploy: (projectId: string) => void;
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
@@ -60,12 +62,18 @@ export function ProjectsView({
   accounts,
   userRole,
   userPermissions,
+  preselectedProjectId,
+  initialSubTab,
   onRefresh,
   onNavigateToDeploy,
   onOpenDoc,
 }: ProjectsViewProps) {
   const toast = useToast();
-  const [selectedId, setSelectedId] = useState<string | null>(projects[0]?.id || null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    preselectedProjectId && projects.some((p) => p.id === preselectedProjectId)
+      ? preselectedProjectId
+      : projects[0]?.id || null
+  );
   const [detail, setDetail] = useState<{
     project: WorkerProject;
     files: ProjectFile[];
@@ -73,7 +81,9 @@ export function ProjectsView({
   } | null>(null);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [editorText, setEditorText] = useState('');
-  const [subTab, setSubTab] = useState<'code' | 'wrangler' | 'bindings' | 'builds' | 'settings'>('code');
+  const [subTab, setSubTab] = useState<'code' | 'wrangler' | 'bindings' | 'builds' | 'settings'>(
+    initialSubTab || 'code'
+  );
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   // Pending switch/delete confirmation states
@@ -180,6 +190,18 @@ export function ProjectsView({
       setLoadingDetail(false);
     }
   };
+
+  useEffect(() => {
+    if (preselectedProjectId && projects.some((p) => p.id === preselectedProjectId)) {
+      setSelectedId(preselectedProjectId);
+    }
+  }, [preselectedProjectId, projects]);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   useEffect(() => {
     if (!selectedId && projects.length > 0) {

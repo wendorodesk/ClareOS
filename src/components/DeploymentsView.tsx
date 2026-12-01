@@ -156,6 +156,12 @@ export function DeploymentsView({
     }
   }, [connectedAccounts, canaryAccountId]);
 
+  useEffect(() => {
+    if (preselectedProjectId && projects.some((p) => p.id === preselectedProjectId)) {
+      setProjectId(preselectedProjectId);
+    }
+  }, [preselectedProjectId, projects]);
+
   const handleLoadVersions = async () => {
     if (!canaryAccountId || !canaryScriptName.trim()) return;
     setCanaryBusy(true);
