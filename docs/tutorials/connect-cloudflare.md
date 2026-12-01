@@ -44,13 +44,30 @@ This step-by-step tutorial walks through connecting one or more Cloudflare accou
 
 ---
 
-## Method 2: Connect via Cloudflare OAuth 2.0 (Domain B)
+## Method 2: Connect via Cloudflare OAuth 2.0 (Authorization Code + PKCE)
 
-If your instance configures `CLOUDFLARE_OAUTH_CLIENT_ID` and `CLOUDFLARE_OAUTH_CLIENT_SECRET`:
-1. Click **Connect Account** -> **Cloudflare OAuth** tab.
-2. Note the displayed **Redirect URI** (`<APP_URL>/api/accounts/oauth/callback`) and ensure it matches your Cloudflare OAuth app registration.
-3. Click **Authorize with Cloudflare** (`POST /api/accounts/oauth/start`).
-4. Approve the PKCE OAuth prompt in the popup; Cloudflare redirects back with encrypted `oauth_access_token` and `oauth_refresh_token` stored in D1.
+Authorize ClareOS via Cloudflare OAuth 2.0 (Authorization Code + PKCE). Only accounts explicitly granted during consent will be connected.
+
+### Step 1: Register an OAuth Client in Cloudflare Dashboard
+1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/) and register an OAuth 2.0 client.
+2. Configure **Token Endpoint Authentication Method** as **`none`** (Public PKCE client — no client secret required) and enable **PKCE (`S256`)**.
+3. Register the exact callback URI(s) for your ClareOS environment(s):
+   - `<APP_URL>/api/integrations/cloudflare/callback`
+   - Legacy account wizard callback (if used): `<APP_URL>/api/accounts/oauth/callback`
+4. Set environment variables on your ClareOS deployment:
+   - `CLOUDFLARE_OAUTH_CLIENT_ID` *(required)*
+   - `CLOUDFLARE_OAUTH_REDIRECT_URI` *(recommended explicit callback URI)*
+
+### Step 2: Authorize Explicit Accounts in ClareOS
+1. Open **Settings -> Cloudflare Account Integration (OAuth 2.0 + PKCE)** or **Cloudflare Accounts -> Connect Account -> Cloudflare OAuth 2.0**.
+2. Select only the feature permissions you need (least-privilege baseline includes `openid`, `profile`, `email`, `offline_access`, and `account:read`; optional features like `zones_read`, `dns_edit`, `workers_read`, `workers_write`, `analytics_read` can be toggled).
+3. Click **Connect Cloudflare** (`GET /api/integrations/cloudflare/connect`), select the exact Cloudflare account(s) on Cloudflare's consent screen, and approve access.
+4. ClareOS validates the single-use `state`, exchanges the authorization code using the PKCE `code_verifier`, discovers only the accounts returned by Cloudflare's `/accounts` endpoint, and stores AES-256-GCM encrypted tokens strictly isolated to your ClareOS user and workspace.
+
+### Step 3: Refresh, Disconnect, or Revoke
+- **Refresh Token (`POST /api/integrations/cloudflare/refresh`)**: Refreshes access tokens via Cloudflare's `/oauth2/token` endpoint (`grant_type=refresh_token`).
+- **Disconnect from ClareOS (`POST /api/integrations/cloudflare/disconnect`)**: Wipes local encrypted tokens and stops sync without revoking your upstream Cloudflare authorization or deleting ClareOS projects.
+- **Revoke Cloudflare Authorization (`POST /api/integrations/cloudflare/revoke`)**: Calls `https://dash.cloudflare.com/oauth2/revoke` and wipes all local tokens.
 
 ---
 

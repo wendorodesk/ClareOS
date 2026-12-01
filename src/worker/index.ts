@@ -5,6 +5,7 @@ import { accountRoutes } from './routes/accounts';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
 import { canaryRoutes } from './routes/canary';
+import { cloudflareIntegrationsRoutes } from './routes/cloudflare-integrations';
 import { deploymentRoutes } from './routes/deployments';
 import { gitRoutes } from './routes/git';
 import { monitoringRoutes } from './routes/monitoring';
@@ -127,6 +128,7 @@ export function createWorkerApp() {
 
   app.route('/', authRoutes);
   app.route('/', accountRoutes);
+  app.route('/', cloudflareIntegrationsRoutes);
   app.route('/', workerRoutes);
   app.route('/', projectRoutes);
   app.route('/', deploymentRoutes);

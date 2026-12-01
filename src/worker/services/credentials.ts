@@ -22,6 +22,9 @@ export interface CloudflareAccountRow {
   token_expires_at: string | null;
   oauth_scopes: string | null;
   oauth_subject_email: string | null;
+  oauth_connection_id?: string | null;
+  authorized_features_json?: string | null;
+  granted_scopes_json?: string | null;
   permissions_json: string | null;
   permission_probe_json?: string | null;
   last_verified_at: string | null;
@@ -34,6 +37,7 @@ export interface CloudflareAccountRow {
   labels_json?: string | null;
   account_group?: string | null;
   is_default?: number;
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +61,22 @@ export async function resolveAccountToken(
   }
 
   // OAuth token path
+  if (account.status === 'disconnected') {
+    throw new Error('OAuth account has been disconnected. Reauthorization required.');
+  }
+
+  if (account.oauth_connection_id) {
+    const conn = await env.DB.prepare(
+      `SELECT status FROM cloudflare_oauth_connections WHERE id = ? AND organization_id = ?`
+    )
+      .bind(account.oauth_connection_id, account.organization_id)
+      .first<{ status: string }>()
+      .catch(() => null);
+    if (conn && (conn.status === 'revoked' || conn.status === 'disconnected')) {
+      throw new Error(`Cloudflare OAuth connection is ${conn.status}. Reauthorization required.`);
+    }
+  }
+
   if (!account.encrypted_access_token || !account.access_token_iv) {
     throw new Error('OAuth access token is missing for this account');
   }
@@ -80,9 +100,9 @@ export async function resolveAccountToken(
   }
 
   const clientId = env.CLOUDFLARE_OAUTH_CLIENT_ID || process.env.CLOUDFLARE_OAUTH_CLIENT_ID;
-  const clientSecret = env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error('OAuth client credentials are not configured on server to refresh token.');
+  const clientSecret = env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || undefined;
+  if (!clientId) {
+    throw new Error('OAuth client ID is not configured on server to refresh token.');
   }
 
   const refreshToken = await decryptSecretWithEnv(account.encrypted_refresh_token, account.refresh_token_iv, env);
@@ -99,6 +119,7 @@ export async function resolveAccountToken(
     const newExpiresAt = refreshed.expires_in
       ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString()
       : account.token_expires_at;
+    const nowIso = new Date().toISOString();
 
     await env.DB.prepare(
       `UPDATE cloudflare_accounts SET
@@ -118,19 +139,57 @@ export async function resolveAccountToken(
         encRefresh?.ciphertext ?? null,
         encRefresh?.iv ?? null,
         newExpiresAt,
-        new Date().toISOString(),
+        nowIso,
         account.id
       )
       .run();
 
+    if (account.oauth_connection_id) {
+      await env.DB.prepare(
+        `UPDATE cloudflare_oauth_connections SET
+          encrypted_access_token = ?,
+          access_token_iv = ?,
+          encrypted_refresh_token = COALESCE(?, encrypted_refresh_token),
+          refresh_token_iv = COALESCE(?, refresh_token_iv),
+          token_expires_at = ?,
+          status = 'connected',
+          status_message = 'OAuth token refreshed',
+          last_refreshed_at = ?,
+          updated_at = ?
+        WHERE id = ? AND organization_id = ?`
+      )
+        .bind(
+          encAccess.ciphertext,
+          encAccess.iv,
+          encRefresh?.ciphertext ?? null,
+          encRefresh?.iv ?? null,
+          newExpiresAt,
+          nowIso,
+          nowIso,
+          account.oauth_connection_id,
+          account.organization_id
+        )
+        .run()
+        .catch(() => undefined);
+    }
+
     return refreshed.access_token;
   } catch (err) {
     const msg = redactSecrets(err instanceof Error ? err.message : 'OAuth refresh failed');
+    const nowIso = new Date().toISOString();
     await env.DB.prepare(
       `UPDATE cloudflare_accounts SET status = 'expired', status_message = ?, updated_at = ? WHERE id = ?`
     )
-      .bind(msg, new Date().toISOString(), account.id)
+      .bind(msg, nowIso, account.id)
       .run();
+    if (account.oauth_connection_id) {
+      await env.DB.prepare(
+        `UPDATE cloudflare_oauth_connections SET status = 'expired', status_message = ?, updated_at = ? WHERE id = ? AND organization_id = ?`
+      )
+        .bind(msg, nowIso, account.oauth_connection_id, account.organization_id)
+        .run()
+        .catch(() => undefined);
+    }
     throw new Error(`OAuth token refresh failed: ${msg}`);
   }
 }

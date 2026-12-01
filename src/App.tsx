@@ -350,6 +350,23 @@ function AppShell() {
             setActiveDocPath(initialParsed.docPath);
             setActiveDocAnchor(initialParsed.docAnchor);
             setActiveTab('docs');
+          } else {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tabParam = urlParams.get('tab');
+            const cfOAuthStatus = urlParams.get('cf_oauth');
+            if (tabParam === 'settings' || cfOAuthStatus) {
+              setActiveTab('settings');
+            }
+            if (cfOAuthStatus === 'connected') {
+              const count = Number(urlParams.get('accounts') || '1');
+              toast.success(
+                `Connected ${Number.isFinite(count) && count > 0 ? count : 1} Cloudflare account(s) via OAuth 2.0 PKCE.`
+              );
+              window.history.replaceState({}, '', '/');
+            } else if (cfOAuthStatus === 'error') {
+              toast.error(urlParams.get('cf_oauth_message') || 'Cloudflare OAuth authorization failed.');
+              window.history.replaceState({}, '', '/');
+            }
           }
         }
         if (res.organizations) setOrganizations(res.organizations);

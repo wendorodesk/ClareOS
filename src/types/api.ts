@@ -140,6 +140,85 @@ export interface CloudflareAccount {
   updatedAt: string;
 }
 
+export type CloudflareOAuthFeatureId =
+  | 'account_identity'
+  | 'zones_read'
+  | 'dns_edit'
+  | 'workers_read'
+  | 'workers_write'
+  | 'analytics_read';
+
+export interface CloudflareOAuthFeature {
+  id: CloudflareOAuthFeatureId;
+  label: string;
+  description: string;
+  required: boolean;
+  defaultSelected: boolean;
+  scopes: string[];
+  highRisk: boolean;
+}
+
+export interface CloudflareOAuthMissingFeature {
+  id: CloudflareOAuthFeatureId;
+  label: string;
+  description: string;
+  missingScopes: string[];
+  requiredScopes: string[];
+}
+
+export interface CloudflareOAuthConnection {
+  id: string;
+  organizationId: string;
+  userId: string;
+  provider: string;
+  authMethod: 'pkce_public' | 'pkce_confidential' | string;
+  status: 'connected' | 'expired' | 'revoked' | 'disconnected' | 'error';
+  statusMessage: string | null;
+  tokenHealth: 'healthy' | 'expiring_soon' | 'expired' | 'revoked' | 'disconnected' | 'error';
+  subjectId: string | null;
+  subjectEmail: string | null;
+  subjectName: string | null;
+  requestedScopes: string[];
+  grantedScopes: string[];
+  requestedFeatures: string[];
+  grantedFeatures: CloudflareOAuthFeatureId[];
+  missingFeatures: CloudflareOAuthMissingFeature[];
+  authorizedAccountIds: string[];
+  authorizedAccounts: Array<{ id: string; name: string; type: string | null }>;
+  tokenExpiresAt: string | null;
+  hasRefreshToken: boolean;
+  redirectUri: string | null;
+  connectedAt: string;
+  lastSyncedAt: string | null;
+  lastRefreshedAt: string | null;
+  revokedAt: string | null;
+  disconnectedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CloudflareIntegrationStatus {
+  configured: boolean;
+  clientIdConfigured: boolean;
+  authMethod: 'pkce_public' | 'pkce_confidential' | string;
+  tokenEndpointAuthMethod: 'none' | 'client_secret_post' | string;
+  redirectUri: string;
+  callbackPath: string;
+  description: string;
+  endpoints: {
+    authorization: string;
+    token: string;
+    revoke: string;
+    userinfo: string;
+    openidConfiguration: string;
+  };
+  featureCatalog: CloudflareOAuthFeature[];
+  defaultFeatures: CloudflareOAuthFeatureId[];
+  defaultScopes: string[];
+  connections: CloudflareOAuthConnection[];
+  activeConnection: CloudflareOAuthConnection | null;
+}
+
 export interface WorkerInventoryItem {
   id: string;
   organization_id: string;

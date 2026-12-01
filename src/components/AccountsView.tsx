@@ -20,6 +20,7 @@ import {
 import { apiFetch, formatDateTime, formatRelativeTime } from '../lib/api';
 import type { CloudflareAccount, Role } from '../types/api';
 import { DocHelpButton } from './DocsView';
+import { CloudflareOAuthPanel } from './integrations/CloudflareOAuthPanel';
 import { StatusIndicator } from './StatusIndicator';
 import { Button } from './ui/Button';
 import { Card, MetricCard } from './ui/Card';
@@ -155,7 +156,10 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
       if (event.origin !== window.location.origin) {
         return;
       }
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+      if (
+        event.data?.type === 'OAUTH_AUTH_SUCCESS' ||
+        (event.data?.type === 'CLOUDFLARE_OAUTH_RESULT' && event.data?.success)
+      ) {
         const msg = event.data.message || 'Cloudflare OAuth connected.';
         setFeedback({ type: 'success', message: msg });
         toast.success(msg);
@@ -163,7 +167,10 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
         setQuickConnectAccount(null);
         setQuickConnectStatus(null);
         onRefresh();
-      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
+      } else if (
+        event.data?.type === 'OAUTH_AUTH_ERROR' ||
+        (event.data?.type === 'CLOUDFLARE_OAUTH_RESULT' && event.data?.success === false)
+      ) {
         setFeedback({ type: 'error', message: event.data.message || 'Cloudflare OAuth failed.' });
       }
     };
@@ -380,26 +387,6 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
       await onRefresh();
     } catch (err) {
       setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Bulk import failed' });
-    } finally {
-      setWizardLoading(false);
-    }
-  };
-
-  const handleStartOAuth = async () => {
-    setWizardLoading(true);
-    setFeedback(null);
-    try {
-      const redirectUri = `${window.location.origin}/api/accounts/oauth/callback`;
-      const res = await apiFetch<{ url: string }>('/api/accounts/oauth/start', {
-        method: 'POST',
-        body: JSON.stringify({ redirectUri }),
-      });
-      const popup = window.open(res.url, 'cloudflare_oauth', 'width=640,height=740');
-      if (!popup) {
-        setFeedback({ type: 'error', message: 'Popup was blocked by browser. Allow popups to authorize Cloudflare OAuth.' });
-      }
-    } catch (err) {
-      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Unable to start OAuth flow' });
     } finally {
       setWizardLoading(false);
     }
@@ -1337,48 +1324,16 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
               </div>
             </form>
           ) : (
-            <div className="space-y-4 text-xs">
-              <p className="text-stone-600 dark:text-stone-400 leading-relaxed">
-                Authorize ClareOS via Cloudflare OAuth 2.0 (Authorization Code + PKCE). Only accounts explicitly
-                granted during consent will be connected.
-              </p>
-
-              {oauthConfig && (
-                <Card variant="compact" padding="sm" className="space-y-2">
-                  <div>
-                    <span className="text-stone-500">Server OAuth Status: </span>
-                    <span className={oauthConfig.configured ? 'text-emerald-600 font-medium' : 'text-amber-600 font-medium'}>
-                      {oauthConfig.configured ? 'Configured' : 'Client credentials missing (CLOUDFLARE_OAUTH_CLIENT_ID / SECRET)'}
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-stone-500 mb-0.5">Callback URL to register in Cloudflare OAuth App:</div>
-                    <code className="block p-2 rounded-lg bg-white dark:bg-[#140d09] border border-stone-200 dark:border-[#35241a] font-mono text-[11px] break-all">
-                      {oauthConfig.redirectUri}
-                    </code>
-                  </div>
-                  <div>
-                    <div className="text-stone-500 mb-0.5">Requested Scopes:</div>
-                    <code className="block font-mono text-[11px] text-stone-700 dark:text-stone-300 break-all">
-                      {oauthConfig.scopes}
-                    </code>
-                  </div>
-                </Card>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+            <div className="space-y-4">
+              <CloudflareOAuthPanel
+                canManage={canModify}
+                compact
+                onConnectionChanged={onRefresh}
+                onSuccessClose={() => setWizardOpen(false)}
+              />
+              <div className="flex justify-end pt-2 border-t border-stone-200 dark:border-[#35241a]">
                 <Button variant="outline" size="md" onClick={() => setWizardOpen(false)}>
                   Close
-                </Button>
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={handleStartOAuth}
-                  disabled={wizardLoading || !oauthConfig?.configured}
-                  loading={wizardLoading}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Authorize with Cloudflare</span>
                 </Button>
               </div>
             </div>

@@ -90,4 +90,10 @@ Welcome to the official documentation for **ClareOS** — a multi-tenant control
 - [Glossary](./glossary.md)
 - [Security Model & Threat Overview](./security.md)
 
-> **Note on Legacy Root Docs:** Earlier standalone Markdown files at the repository root (`API.md`, `DATABASE.md`, `SECURITY.md`, etc.) document the initial release (`0001`–`0003` migrations). This `docs/` guide covers the complete current codebase including migrations `0001`–`0009` (RBAC overrides, WebAuthn passkeys, canary rollouts, Git auto-deploy triggers, observability live tail, alerting webhooks, and hardened proxy gateway policies).
+### Architecture
+- [Authentication Architecture](./architecture/authentication-architecture.md)
+- [Cloudflare Integration Audit](./architecture/cloudflare-integration-audit.md)
+- [Cloudflare OAuth 2.0 + PKCE Architecture](./architecture/cloudflare-oauth-architecture.md)
+- [Cloudflare Service Matrix](./architecture/cloudflare-service-matrix.md)
+
+> **Note on Legacy Root Docs:** Earlier standalone Markdown files at the repository root (`API.md`, `DATABASE.md`, `SECURITY.md`, etc.) document the initial release (`0001`–`0003` migrations). This `docs/` guide covers the complete current codebase including migrations `0001`–`0017` (RBAC overrides, WebAuthn passkeys, canary rollouts, Git auto-deploy triggers, observability live tail, alerting webhooks, hardened proxy gateway policies, and Cloudflare OAuth 2.0 + PKCE account integrations).

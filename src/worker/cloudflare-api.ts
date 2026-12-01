@@ -6,6 +6,7 @@ export const CLOUDFLARE_OAUTH_AUTH_URL = 'https://dash.cloudflare.com/oauth2/aut
 export const CLOUDFLARE_OAUTH_TOKEN_URL = 'https://dash.cloudflare.com/oauth2/token';
 export const CLOUDFLARE_OAUTH_USERINFO_URL = 'https://dash.cloudflare.com/oauth2/userinfo';
 export const CLOUDFLARE_OAUTH_REVOKE_URL = 'https://dash.cloudflare.com/oauth2/revoke';
+export const CLOUDFLARE_OAUTH_OPENID_CONFIG_URL = 'https://dash.cloudflare.com/.well-known/openid-configuration';
 
 export interface CloudflareApiErrorItem {
   code: number;
@@ -414,7 +415,7 @@ export class CloudflareApiClient {
 
   async exchangeOAuthCode(params: {
     clientId: string;
-    clientSecret: string;
+    clientSecret?: string;
     code: string;
     redirectUri: string;
     codeVerifier: string;
@@ -424,27 +425,33 @@ export class CloudflareApiClient {
     expires_in?: number;
     scope?: string;
     token_type?: string;
+    id_token?: string;
   }> {
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
       client_id: params.clientId,
-      client_secret: params.clientSecret,
       code: params.code,
       redirect_uri: params.redirectUri,
       code_verifier: params.codeVerifier,
     });
+    if (params.clientSecret && params.clientSecret.trim()) {
+      body.set('client_secret', params.clientSecret.trim());
+    }
 
     const response = await this.fetchFn(CLOUDFLARE_OAUTH_TOKEN_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
       body: body.toString(),
     });
 
-    const json = (await response.json()) as Record<string, unknown>;
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok || !json.access_token) {
       throw new CloudflareApiException(
         String(json.error_description || json.error || 'OAuth code exchange failed'),
-        response.status
+        response.status || 400
       );
     }
 
@@ -454,12 +461,13 @@ export class CloudflareApiClient {
       expires_in?: number;
       scope?: string;
       token_type?: string;
+      id_token?: string;
     };
   }
 
   async refreshOAuthToken(params: {
     clientId: string;
-    clientSecret: string;
+    clientSecret?: string;
     refreshToken: string;
   }): Promise<{
     access_token: string;
@@ -470,21 +478,26 @@ export class CloudflareApiClient {
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
       client_id: params.clientId,
-      client_secret: params.clientSecret,
       refresh_token: params.refreshToken,
     });
+    if (params.clientSecret && params.clientSecret.trim()) {
+      body.set('client_secret', params.clientSecret.trim());
+    }
 
     const response = await this.fetchFn(CLOUDFLARE_OAUTH_TOKEN_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
       body: body.toString(),
     });
 
-    const json = (await response.json()) as Record<string, unknown>;
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok || !json.access_token) {
       throw new CloudflareApiException(
         String(json.error_description || json.error || 'OAuth token refresh failed'),
-        response.status
+        response.status || 400
       );
     }
 
@@ -498,23 +511,40 @@ export class CloudflareApiClient {
 
   async getOAuthUserInfo(accessToken: string): Promise<{ email?: string; sub?: string; name?: string }> {
     const response = await this.fetchFn(CLOUDFLARE_OAUTH_USERINFO_URL, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
     });
     if (!response.ok) return {};
-    return (await response.json()) as { email?: string; sub?: string; name?: string };
+    return (await response.json().catch(() => ({}))) as { email?: string; sub?: string; name?: string };
   }
 
-  async revokeOAuthToken(params: { clientId: string; clientSecret: string; token: string }): Promise<void> {
+  async revokeOAuthToken(params: {
+    clientId: string;
+    clientSecret?: string;
+    token: string;
+    tokenTypeHint?: 'access_token' | 'refresh_token';
+  }): Promise<{ ok: boolean; status: number }> {
     const body = new URLSearchParams({
       client_id: params.clientId,
-      client_secret: params.clientSecret,
       token: params.token,
     });
-    await this.fetchFn(CLOUDFLARE_OAUTH_REVOKE_URL, {
+    if (params.clientSecret && params.clientSecret.trim()) {
+      body.set('client_secret', params.clientSecret.trim());
+    }
+    if (params.tokenTypeHint) {
+      body.set('token_type_hint', params.tokenTypeHint);
+    }
+    const response = await this.fetchFn(CLOUDFLARE_OAUTH_REVOKE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
+    return {
+      ok: response.ok,
+      status: response.status,
+    };
   }
 
   // --- Workers Subdomain (workers.dev) Endpoints ---

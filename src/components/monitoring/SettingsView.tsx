@@ -1,10 +1,10 @@
 import React, { useEffect, useId, useState } from 'react';
-import { Copy, Shield, Sparkles } from 'lucide-react';
+import { Shield, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser } from '../../types/api';
 import { DocHelpButton } from '../DocsView';
-import { StatusIndicator } from '../StatusIndicator';
+import { CloudflareOAuthPanel } from '../integrations/CloudflareOAuthPanel';
 import { Button } from '../ui/Button';
 import { SectionCard } from '../ui/Card';
 import { FeedbackBanner } from '../ui/FeedbackBanner';
@@ -46,11 +46,6 @@ export function SettingsView({
 }: SettingsViewProps) {
   const toast = useToast();
   const baseId = useId();
-  const [oauthConfig, setOauthConfig] = useState<{
-    configured: boolean;
-    redirectUri: string;
-    scopes: string;
-  } | null>(null);
   const [aiQuota, setAiQuota] = useState<AiQuotaStatus | null>(null);
   const [syncInterval, setSyncInterval] = useState(currentUser.syncIntervalMinutes || 15);
   const [orgName, setOrgName] = useState(currentUser.organizationName);
@@ -63,6 +58,10 @@ export function SettingsView({
     currentUser.role === 'org_admin' ||
     currentUser.role === 'super_admin';
 
+  const canManageAccounts =
+    currentUser.permissions?.includes('accounts.write') ||
+    currentUser.role !== 'viewer';
+
   useEffect(() => {
     setOrgName(currentUser.organizationName);
     setSyncInterval(currentUser.syncIntervalMinutes || 15);
@@ -70,9 +69,6 @@ export function SettingsView({
   }, [currentUser.organizationName, currentUser.syncIntervalMinutes, currentUser.aiEnabled]);
 
   useEffect(() => {
-    apiFetch<{ configured: boolean; redirectUri: string; scopes: string }>('/api/accounts/oauth/config')
-      .then(setOauthConfig)
-      .catch(() => null);
     apiFetch<AiQuotaStatus>('/api/ai/quota')
       .then(setAiQuota)
       .catch(() => null);
@@ -217,45 +213,17 @@ export function SettingsView({
         </form>
       </SectionCard>
 
-      {/* Cloudflare OAuth Configuration */}
-      <SectionCard title="Cloudflare OAuth 2.0 & Security Configuration" icon={Shield} variant="orange">
-        <div className="space-y-3 text-xs text-stone-700 dark:text-stone-300">
-          <div>
+      {/* Cloudflare OAuth 2.0 + PKCE Integration */}
+      <SectionCard title="Cloudflare Account Integration (OAuth 2.0 + PKCE)" icon={Shield} variant="orange">
+        <div className="space-y-4">
+          <div className="text-xs text-stone-600 dark:text-stone-300">
             <span className="font-medium text-stone-900 dark:text-white">Credential Vault: </span>
             <span>AES-256-GCM (Web Crypto) · Argon2id Password Hashing · CSRF &amp; HTTP-Only Cookies</span>
           </div>
-          {oauthConfig && (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-stone-900 dark:text-white">OAuth App Status:</span>
-                <StatusIndicator status={oauthConfig.configured ? 'Active' : 'Pending'} />
-                <span>
-                  {oauthConfig.configured
-                    ? 'Configured and ready'
-                    : 'Add CLOUDFLARE_OAUTH_CLIENT_ID and CLOUDFLARE_OAUTH_CLIENT_SECRET'}
-                </span>
-              </div>
-              <div>
-                <div className="font-medium text-stone-900 dark:text-white mb-1.5">Authorized Redirect URI</div>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 p-2.5 rounded-lg bg-white dark:bg-[#140d09] border border-stone-200 dark:border-[#35241a] font-mono text-[11px] break-all">
-                    {oauthConfig.redirectUri}
-                  </code>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(oauthConfig.redirectUri);
-                      toast.info('Copied Authorized Redirect URI.');
-                    }}
-                    aria-label="Copy Authorized Redirect URI"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              </div>
-            </>
-          )}
+          <CloudflareOAuthPanel
+            canManage={canManageAccounts}
+            onConnectionChanged={onOrganizationUpdated}
+          />
         </div>
       </SectionCard>
     </div>

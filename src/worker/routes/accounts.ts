@@ -91,14 +91,13 @@ async function createOAuthAuthorizationFlow(
   | { configured: true; url: string; redirectUri: string; scopes: string }
 > {
   const clientId = c.env.CLOUDFLARE_OAUTH_CLIENT_ID || process.env.CLOUDFLARE_OAUTH_CLIENT_ID;
-  const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET;
   const scopes =
     c.env.CLOUDFLARE_OAUTH_SCOPES ||
     process.env.CLOUDFLARE_OAUTH_SCOPES ||
     'openid profile email offline_access workers-platform.read workers-platform.write account:read';
   const redirectUri = getOAuthRedirectUri(c, explicitRedirectUri);
 
-  if (!clientId || !clientSecret) {
+  if (!clientId) {
     return { configured: false, redirectUri, scopes };
   }
 
@@ -153,13 +152,17 @@ function getOAuthRedirectUri(
   explicit?: string
 ): string {
   const canonicalBase = resolveCanonicalAppBaseUrl(c, { requireInProduction: true });
+  const envRedirect = (c.env.CLOUDFLARE_OAUTH_REDIRECT_URI || process.env.CLOUDFLARE_OAUTH_REDIRECT_URI || '').trim();
 
   if (explicit) {
     const parsedExplicit = new URL(explicit);
     const expectedOrigin = new URL(canonicalBase).origin;
+    const envRedirectOrigin = envRedirect ? new URL(envRedirect).origin : null;
     const validPath =
       parsedExplicit.pathname === '/api/accounts/oauth/callback' ||
-      parsedExplicit.pathname === '/api/accounts/oauth/callback/';
+      parsedExplicit.pathname === '/api/accounts/oauth/callback/' ||
+      parsedExplicit.pathname === '/api/integrations/cloudflare/callback' ||
+      parsedExplicit.pathname === '/api/integrations/cloudflare/callback/';
     if (!validPath) {
       throw new Error('Untrusted OAuth redirectUri');
     }
@@ -169,16 +172,28 @@ function getOAuthRedirectUri(
       parsedExplicit.protocol === 'https:' &&
       isHostAllowed(parsedExplicit.host, c.env);
     if (prod) {
-      if (parsedExplicit.origin !== expectedOrigin && !explicitlyAllowedHost) {
+      if (parsedExplicit.origin !== expectedOrigin && parsedExplicit.origin !== envRedirectOrigin && !explicitlyAllowedHost) {
         throw new Error('Untrusted OAuth redirectUri');
       }
     } else {
       const reqOrigin = new URL(c.req.url).origin;
-      if (parsedExplicit.origin !== expectedOrigin && parsedExplicit.origin !== reqOrigin && !explicitlyAllowedHost) {
+      if (
+        parsedExplicit.origin !== expectedOrigin &&
+        parsedExplicit.origin !== reqOrigin &&
+        parsedExplicit.origin !== envRedirectOrigin &&
+        !explicitlyAllowedHost
+      ) {
         throw new Error('Untrusted OAuth redirectUri');
       }
     }
     return parsedExplicit.toString();
+  }
+  if (envRedirect) {
+    const parsedEnv = new URL(envRedirect);
+    if (isProductionRuntime(c.env) && parsedEnv.protocol !== 'https:') {
+      throw new Error('CLOUDFLARE_OAUTH_REDIRECT_URI must use HTTPS in production');
+    }
+    return parsedEnv.toString();
   }
   return `${canonicalBase}/api/accounts/oauth/callback`;
 }
@@ -578,7 +593,8 @@ accountRoutes.get('/api/accounts/oauth/config', authMiddleware(), requirePermiss
     'openid profile email offline_access workers-platform.read workers-platform.write account:read';
 
   return c.json({
-    configured: Boolean(clientId && clientSecret),
+    configured: Boolean(clientId),
+    authMethod: clientSecret ? 'pkce_confidential' : 'pkce_public',
     redirectUri: getOAuthRedirectUri(c),
     scopes,
   });
@@ -600,7 +616,7 @@ accountRoutes.post('/api/accounts/oauth/start', authMiddleware(), requireVerifie
     return c.json(
       {
         error:
-          'Cloudflare OAuth is not configured on this server. Set CLOUDFLARE_OAUTH_CLIENT_ID and CLOUDFLARE_OAUTH_CLIENT_SECRET in environment secrets after registering an OAuth client in your Cloudflare Dashboard.',
+          'Cloudflare OAuth is not configured on this server. Set CLOUDFLARE_OAUTH_CLIENT_ID after registering a PKCE OAuth client in your Cloudflare Dashboard.',
         configured: false,
         redirectUri: flow.redirectUri,
       },
@@ -687,9 +703,9 @@ async function handleOAuthCallback(c: Context<{ Bindings: WorkerEnv; Variables: 
     .run();
 
   const clientId = c.env.CLOUDFLARE_OAUTH_CLIENT_ID || process.env.CLOUDFLARE_OAUTH_CLIENT_ID;
-  const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    return renderPopupResult(false, 'OAuth client credentials are missing on the server.');
+  const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || undefined;
+  if (!clientId) {
+    return renderPopupResult(false, 'OAuth client ID is missing on the server.');
   }
 
   const encKey = getEncryptionKey(c.env);
@@ -954,8 +970,8 @@ accountRoutes.post('/api/accounts/:id/quick-connect', authMiddleware(), requireV
 
   const { apiToken, mode, redirectUri: explicitRedirectUri } = parsed.data;
   const clientId = c.env.CLOUDFLARE_OAUTH_CLIENT_ID || process.env.CLOUDFLARE_OAUTH_CLIENT_ID;
-  const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET;
-  const oauthConfigured = Boolean(clientId && clientSecret);
+  const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || undefined;
+  const oauthConfigured = Boolean(clientId);
   const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });
   const now = new Date().toISOString();
 
@@ -1079,7 +1095,7 @@ accountRoutes.post('/api/accounts/:id/quick-connect', authMiddleware(), requireV
 
   // OAuth account: attempt silent refresh token exchange first, then fall back to PKCE re-authorization URL
   if (row.auth_type === 'oauth') {
-    if (oauthConfigured && clientId && clientSecret && row.encrypted_refresh_token && row.refresh_token_iv) {
+    if (oauthConfigured && clientId && row.encrypted_refresh_token && row.refresh_token_iv) {
       try {
         const refreshToken = await decryptSecretWithEnv(row.encrypted_refresh_token, row.refresh_token_iv, c.env);
         const refreshed = await cf.refreshOAuthToken({ clientId, clientSecret, refreshToken });
@@ -1406,11 +1422,11 @@ accountRoutes.delete('/api/accounts/:id', authMiddleware(), requireVerifiedEmail
     return c.json({ error: 'Cloudflare account not found' }, 404);
   }
 
-  // Attempt OAuth token revocation if OAuth-connected and client credentials exist
+  // Attempt OAuth token revocation if OAuth-connected and client ID exists
   if (row.auth_type === 'oauth' && row.encrypted_access_token && row.access_token_iv) {
     const clientId = c.env.CLOUDFLARE_OAUTH_CLIENT_ID || process.env.CLOUDFLARE_OAUTH_CLIENT_ID;
-    const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET;
-    if (clientId && clientSecret) {
+    const clientSecret = c.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || process.env.CLOUDFLARE_OAUTH_CLIENT_SECRET || undefined;
+    if (clientId) {
       try {
         const token = await decryptSecretWithEnv(row.encrypted_access_token, row.access_token_iv, c.env);
         const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });

@@ -51,9 +51,10 @@ This guide covers how ClareOS reads environment variables across `.env` (Node.js
 
 | Variable | Purpose | Notes |
 | --- | --- | --- |
-| `CLOUDFLARE_OAUTH_CLIENT_ID` | Cloudflare Account OAuth 2.0 | Register in Cloudflare Dashboard -> Manage Account -> OAuth clients |
-| `CLOUDFLARE_OAUTH_CLIENT_SECRET` | Cloudflare Account OAuth 2.0 | Stored as Worker secret |
-| `CLOUDFLARE_OAUTH_SCOPES` | Cloudflare OAuth scopes | Default: `"openid profile email offline_access workers-platform.read workers-platform.write account:read"` |
+| `CLOUDFLARE_OAUTH_CLIENT_ID` | Cloudflare Account OAuth 2.0 (PKCE) | Register a PKCE (`S256`, auth method `none`) client in Cloudflare Dashboard |
+| `CLOUDFLARE_OAUTH_REDIRECT_URI` | Cloudflare OAuth Callback URI | Explicit callback URL (default `<APP_URL>/api/integrations/cloudflare/callback`) |
+| `CLOUDFLARE_OAUTH_CLIENT_SECRET` | Optional Cloudflare OAuth Secret | Optional; omitted for public PKCE (`none`) clients |
+| `CLOUDFLARE_OAUTH_SCOPES` | Cloudflare OAuth baseline/default scopes | Default: `"openid profile email offline_access account:read workers-platform.read"` |
 | `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET` | Domain A: Google SSO Login | Callback: `<APP_URL>/api/auth/oauth/google/callback` |
 | `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET` | Domain A: GitHub SSO Login | Callback: `<APP_URL>/api/auth/oauth/github/callback` |
 | `AUTH_MICROSOFT_CLIENT_ID` / `AUTH_MICROSOFT_CLIENT_SECRET` | Domain A: Microsoft SSO Login | Callback: `<APP_URL>/api/auth/oauth/microsoft/callback` |

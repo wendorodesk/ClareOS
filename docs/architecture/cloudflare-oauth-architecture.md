@@ -83,24 +83,35 @@ A broker installation is bound **once per deployment origin** (`https://<app-ori
 
 ---
 
-## Cloudflare Self-Managed Direct OAuth 2.0 Flow (Fallback)
+## Cloudflare Self-Managed Direct OAuth 2.0 + PKCE Flow
 
-1. **Initiation (`POST /api/accounts/oauth/start`)**:
-   - Requires authenticated ClareOS user with `accounts.write` permission and verified email (when enforced).
-   - Generates cryptographic `state` (stored as SHA-256 hash in `oauth_states` with 10-minute TTL) and PKCE `code_verifier` / `code_challenge` (`S256`, encrypted at rest).
-   - Resolves redirect URI from `CLOUDFLARE_OAUTH_REDIRECT_URI` (if set and trusted) or canonical `${APP_URL}/api/accounts/oauth/callback`.
-   - Redirects browser to `https://dash.cloudflare.com/oauth2/auth`.
-2. **Callback (`GET /api/accounts/oauth/callback`)**:
-   - Validates `state` hash, expiration, and single-use `consumed_at` marker to block replay attacks.
-   - Performs server-side `POST https://dash.cloudflare.com/oauth2/token` code exchange using `CLOUDFLARE_OAUTH_CLIENT_ID`, `CLOUDFLARE_OAUTH_CLIENT_SECRET`, `code`, `redirect_uri`, and decrypted `code_verifier`.
-   - Discovers authorized accounts via `GET /accounts`, probes permissions, and encrypts access/refresh tokens via AES-256-GCM scoped strictly to `organization_id`.
-3. **Token Lifecycle & Reauthorization**:
-   - Frontend never receives raw access tokens, refresh tokens, or client secrets.
-   - Disconnecting attempts upstream revocation and removes encrypted credentials from ClareOS.
+ClareOS implements the official Cloudflare OAuth 2.0 Authorization Code + PKCE (`S256`) public client flow in `src/worker/routes/cloudflare-integrations.ts` (alongside legacy `/api/accounts/oauth/*` compatibility in `src/worker/routes/accounts.ts`):
+
+1. **Endpoints & Client Mode (`token_endpoint_auth_method: 'none'`)**:
+   - Authorization: `https://dash.cloudflare.com/oauth2/auth`
+   - Token: `https://dash.cloudflare.com/oauth2/token`
+   - Revoke: `https://dash.cloudflare.com/oauth2/revoke`
+   - UserInfo: `https://dash.cloudflare.com/oauth2/userinfo`
+   - OpenID Discovery: `https://dash.cloudflare.com/.well-known/openid-configuration`
+   - Only `CLOUDFLARE_OAUTH_CLIENT_ID` and `CLOUDFLARE_OAUTH_REDIRECT_URI` (or derived `${APP_URL}/api/integrations/cloudflare/callback`) are required; `CLOUDFLARE_OAUTH_CLIENT_SECRET` is optional and never exposed to browsers.
+2. **Initiation (`GET/POST /api/integrations/cloudflare/connect`)**:
+   - Requires authenticated ClareOS user with `accounts.write` permission, CSRF/Origin validation, and verified email (`sensitive` mode).
+   - Resolves least-privilege scopes from selected features (`CLOUDFLARE_OAUTH_FEATURES` in `src/integrations/cloudflare/oauth/index.ts`), generates a 32-byte cryptographic `state` (stored as SHA-256 hash in `oauth_states` with 10-minute TTL) and PKCE `code_verifier` / `code_challenge` (`S256`, encrypted at rest).
+   - Validates `redirectUri` against trusted origins and allowed callback paths before redirecting or returning `{ url }`.
+3. **Callback & Explicit Account Consent (`GET /api/integrations/cloudflare/callback`)**:
+   - Atomically consumes `oauth_states` (`consumed_at IS NULL AND expires_at > now` + `code_verifier_encrypted = '[CONSUMED]'`) to prevent replay and race conditions, and validates optional `wm_session` binding.
+   - Performs server-side `POST https://dash.cloudflare.com/oauth2/token` exchange using `client_id`, `code`, `redirect_uri`, and `code_verifier` (omitting `client_secret` for public PKCE clients).
+   - Discovers authorized accounts via `GET /accounts`. If zero accounts were granted, stores nothing and returns an explicit error. Never trusts frontend-supplied account IDs as proof of authorization.
+   - Encrypts access and refresh tokens via AES-256-GCM into `cloudflare_oauth_connections` and reconciles explicitly authorized rows in `cloudflare_accounts`.
+4. **User + Organization Isolation & Token Lifecycle**:
+   - Every `cloudflare_oauth_connections` row is keyed by `(user_id, organization_id)` and all status, account-listing, refresh, disconnect, and revoke queries filter by `WHERE id = ? AND user_id = ? AND organization_id = ?`.
+   - `POST /api/integrations/cloudflare/refresh`: Refreshes access tokens via `grant_type=refresh_token` and transitions connections to `expired` if rejected upstream.
+   - `POST /api/integrations/cloudflare/disconnect`: Wipes local encrypted tokens and stops sync without calling Cloudflare's revoke endpoint or deleting unrelated projects/deployments.
+   - `POST /api/integrations/cloudflare/revoke`: Calls `https://dash.cloudflare.com/oauth2/revoke` (tolerating already-expired/revoked upstream tokens) and wipes all local tokens.
 
 ## Multi-Tenancy & Credential Isolation
 
-- Every `cloudflare_accounts` and `cloudflare_oauth_connections` row is keyed by `organization_id`.
+- Every `cloudflare_accounts` row is keyed by `organization_id`, and every `cloudflare_oauth_connections` row is keyed by both `user_id` and `organization_id`.
 - All resource, worker, DNS, deployment, and AI routes filter by `WHERE id = ? AND organization_id = ?` using the authenticated session's active `organizationId`.
 
 ## Evaluation of `@cloudflare/workers-oauth-provider`
