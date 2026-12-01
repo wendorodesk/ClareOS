@@ -109,7 +109,7 @@ export function resolveDeploymentDispatchMode(env: WorkerEnv): DeploymentDispatc
  * so the transactional outbox retains pending entries instead of risking silent isolate drops.
  * In development/test, cleanly runs via waitUntil / inline fallback when DEPLOY_QUEUE is omitted.
  */
-async function dispatchDeploymentJob(
+export async function dispatchDeploymentJob(
   env: WorkerEnv,
   msg: DeployQueueMessage,
   delaySeconds?: number
@@ -1596,35 +1596,59 @@ export async function replayDeploymentDlqEntry(
   return { deploymentId: entry.deployment_id };
 }
 
-export async function getDeploymentQueueHealth(env: WorkerEnv, organizationId: string) {
+export async function getDeploymentQueueHealth(env: WorkerEnv, organizationId?: string) {
   const nowIso = new Date().toISOString();
   const [queueCounts, outboxCounts, dlqCount, expiredLeases] = await Promise.all([
-    env.DB.prepare(
-      `SELECT queue_status, COUNT(*) AS count
-       FROM deployments WHERE organization_id = ?
-       GROUP BY queue_status`
-    )
-      .bind(organizationId)
-      .all<{ queue_status: string; count: number }>(),
-    env.DB.prepare(
-      `SELECT status, COUNT(*) AS count
-       FROM deployment_outbox WHERE organization_id = ?
-       GROUP BY status`
-    )
-      .bind(organizationId)
-      .all<{ status: string; count: number }>(),
-    env.DB.prepare(
-      `SELECT COUNT(*) AS count FROM deployment_dlq WHERE organization_id = ? AND status = 'dead_lettered'`
-    )
-      .bind(organizationId)
-      .first<{ count: number }>(),
-    env.DB.prepare(
-      `SELECT COUNT(*) AS count FROM deployments
-       WHERE organization_id = ? AND status IN ('Validating', 'Running')
-         AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?`
-    )
-      .bind(organizationId, nowIso)
-      .first<{ count: number }>(),
+    organizationId
+      ? env.DB.prepare(
+          `SELECT queue_status, COUNT(*) AS count
+           FROM deployments WHERE organization_id = ?
+           GROUP BY queue_status`
+        )
+          .bind(organizationId)
+          .all<{ queue_status: string; count: number }>()
+      : env.DB.prepare(
+          `SELECT queue_status, COUNT(*) AS count
+           FROM deployments
+           GROUP BY queue_status`
+        ).all<{ queue_status: string; count: number }>(),
+    organizationId
+      ? env.DB.prepare(
+          `SELECT status, COUNT(*) AS count
+           FROM deployment_outbox WHERE organization_id = ?
+           GROUP BY status`
+        )
+          .bind(organizationId)
+          .all<{ status: string; count: number }>()
+      : env.DB.prepare(
+          `SELECT status, COUNT(*) AS count
+           FROM deployment_outbox
+           GROUP BY status`
+        ).all<{ status: string; count: number }>(),
+    organizationId
+      ? env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM deployment_dlq WHERE organization_id = ? AND status = 'dead_lettered'`
+        )
+          .bind(organizationId)
+          .first<{ count: number }>()
+      : env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM deployment_dlq WHERE status = 'dead_lettered'`
+        ).first<{ count: number }>(),
+    organizationId
+      ? env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM deployments
+           WHERE organization_id = ? AND status IN ('Validating', 'Running')
+             AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?`
+        )
+          .bind(organizationId, nowIso)
+          .first<{ count: number }>()
+      : env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM deployments
+           WHERE status IN ('Validating', 'Running')
+             AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?`
+        )
+          .bind(nowIso)
+          .first<{ count: number }>(),
   ]);
 
   const mode = resolveDeploymentDispatchMode(env);

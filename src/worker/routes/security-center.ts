@@ -260,14 +260,15 @@ securityCenterRoutes.put('/api/security/access-config', authMiddleware(), requir
     await c.env.DB.prepare(
       `INSERT INTO cloudflare_access_configs (
         id, organization_id, team_domain, audience_tag, enabled, enforce_admin_routes,
-        auto_provision_users, created_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        auto_provision_users, created_by, updated_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(organization_id) DO UPDATE SET
         team_domain = excluded.team_domain,
         audience_tag = excluded.audience_tag,
         enabled = excluded.enabled,
         enforce_admin_routes = excluded.enforce_admin_routes,
         auto_provision_users = excluded.auto_provision_users,
+        updated_by = excluded.updated_by,
         updated_at = excluded.updated_at`
     )
       .bind(
@@ -278,6 +279,7 @@ securityCenterRoutes.put('/api/security/access-config', authMiddleware(), requir
         parsed.data.enabled ? 1 : 0,
         parsed.data.enforceAdminRoutes ? 1 : 0,
         parsed.data.autoProvisionUsers ? 1 : 0,
+        auth.userId,
         auth.userId,
         nowIso,
         nowIso

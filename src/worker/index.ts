@@ -4,15 +4,19 @@ import { redactSecrets } from './crypto';
 import { accountRoutes } from './routes/accounts';
 import { aiRoutes } from './routes/ai';
 import { authRoutes } from './routes/auth';
+import { brokerRoutes } from './routes/broker';
 import { canaryRoutes } from './routes/canary';
+import { cloudflareAiRoutes } from './routes/cloudflare-ai';
 import { cloudflareIntegrationsRoutes } from './routes/cloudflare-integrations';
 import { deploymentRoutes } from './routes/deployments';
+import { dnsRoutes } from './routes/dns';
 import { gitRoutes } from './routes/git';
 import { monitoringRoutes } from './routes/monitoring';
 import { observabilityRoutes } from './routes/observability';
 import { projectRoutes } from './routes/projects';
 import { proxyRoutes } from './routes/proxy';
 import { resourceRoutes } from './routes/resources';
+import { securityCenterRoutes } from './routes/security-center';
 import { workerRoutes } from './routes/workers';
 import {
   processDeploymentJob,
@@ -131,16 +135,20 @@ export function createWorkerApp() {
   app.route('/', authRoutes);
   app.route('/', accountRoutes);
   app.route('/', cloudflareIntegrationsRoutes);
+  app.route('/', brokerRoutes);
   app.route('/', workerRoutes);
   app.route('/', projectRoutes);
   app.route('/', deploymentRoutes);
   app.route('/', monitoringRoutes);
   app.route('/', proxyRoutes);
   app.route('/', resourceRoutes);
+  app.route('/', dnsRoutes);
+  app.route('/', securityCenterRoutes);
   app.route('/', gitRoutes);
   app.route('/', canaryRoutes);
   app.route('/', observabilityRoutes);
   app.route('/', aiRoutes);
+  app.route('/', cloudflareAiRoutes);
 
   app.onError((err, c) => {
     const safeMsg = redactSecrets(err.message || 'Internal server error');
@@ -193,10 +201,12 @@ export interface ScheduledSyncSummary {
   outboxRecoveryOk: boolean;
   canaryEvaluation: Awaited<ReturnType<typeof evaluateActiveCanaryRollouts>> | null;
   proxyHealthChecks: Awaited<ReturnType<typeof runScheduledProxyHealthChecks>> | null;
+  taskDurationsMs?: Record<string, number>;
 }
 
 export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSyncSummary> {
   await ensureAutoEncryptionKey(env);
+  const taskDurationsMs: Record<string, number> = {};
   const summary: ScheduledSyncSummary = {
     accountSyncOk: false,
     authCleanupOk: false,
@@ -205,11 +215,23 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     outboxRecoveryOk: false,
     canaryEvaluation: null,
     proxyHealthChecks: null,
+    taskDurationsMs,
+  };
+
+  const runTimed = async (name: string, fn: () => Promise<void>) => {
+    const start = Date.now();
+    try {
+      await fn();
+    } finally {
+      taskDurationsMs[name] = Date.now() - start;
+    }
   };
 
   try {
-    await syncAllConnectedAccounts(env);
-    summary.accountSyncOk = true;
+    await runTimed('accountSync', async () => {
+      await syncAllConnectedAccounts(env);
+      summary.accountSyncOk = true;
+    });
   } catch (err) {
     console.error(
       '[Scheduled Account Sync Error]',
@@ -217,8 +239,10 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    await cleanupExpiredAuthRecords(env);
-    summary.authCleanupOk = true;
+    await runTimed('authCleanup', async () => {
+      await cleanupExpiredAuthRecords(env);
+      summary.authCleanupOk = true;
+    });
   } catch (err) {
     console.error(
       '[Scheduled Auth Cleanup Error]',
@@ -226,8 +250,10 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    await cleanupExpiredOperationalRecords(env);
-    summary.operationalCleanupOk = true;
+    await runTimed('operationalCleanup', async () => {
+      await cleanupExpiredOperationalRecords(env);
+      summary.operationalCleanupOk = true;
+    });
   } catch (err) {
     console.error(
       '[Scheduled Operational Cleanup Error]',
@@ -235,8 +261,10 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    await recoverExpiredDeploymentLeases(env);
-    summary.leaseRecoveryOk = true;
+    await runTimed('leaseRecovery', async () => {
+      await recoverExpiredDeploymentLeases(env);
+      summary.leaseRecoveryOk = true;
+    });
   } catch (err) {
     console.error(
       '[Scheduled Lease Recovery Error]',
@@ -244,8 +272,10 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    await recoverPendingDeploymentOutbox(env);
-    summary.outboxRecoveryOk = true;
+    await runTimed('outboxRecovery', async () => {
+      await recoverPendingDeploymentOutbox(env);
+      summary.outboxRecoveryOk = true;
+    });
   } catch (err) {
     console.error(
       '[Scheduled Outbox Recovery Error]',
@@ -253,7 +283,9 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    summary.canaryEvaluation = await evaluateActiveCanaryRollouts(env);
+    await runTimed('canaryEvaluation', async () => {
+      summary.canaryEvaluation = await evaluateActiveCanaryRollouts(env);
+    });
   } catch (err) {
     console.error(
       '[Scheduled Canary Evaluation Error]',
@@ -261,7 +293,9 @@ export async function runScheduledSyncTasks(env: WorkerEnv): Promise<ScheduledSy
     );
   }
   try {
-    summary.proxyHealthChecks = await runScheduledProxyHealthChecks(env);
+    await runTimed('proxyHealthChecks', async () => {
+      summary.proxyHealthChecks = await runScheduledProxyHealthChecks(env);
+    });
   } catch (err) {
     console.error(
       '[Scheduled Proxy Health Check Error]',

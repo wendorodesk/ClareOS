@@ -1,4 +1,5 @@
 import { validateUpstreamUrl } from '../../proxy-worker/proxy-config';
+import { ProxyError } from '../../proxy-worker/proxy-errors';
 import { safeOutboundFetch } from '../../proxy-worker/upstream-fetch';
 import { generateUuid, redactSecrets, sha256Hex } from '../crypto';
 import {
@@ -162,31 +163,40 @@ export async function fetchAndExtractGithubZipball(
 
   const archiveUrl = `https://api.github.com/repos/${repo}/zipball/${encodeURIComponent(ref)}`;
 
-  const { response: res } = await safeOutboundFetch(archiveUrl, {
-    method: 'GET',
-    headers: baseHeaders,
-    timeoutMs: 15000,
-    allowRedirects: true,
-    maxRedirects: 3,
-    fetchImpl: env.fetchImpl,
-    dnsLookup: env.dnsLookup,
-    validateUrl: (rawUrl) => {
-      const check = validateUpstreamUrl(rawUrl, { allowCustomHttpsOrigin: true });
-      if (!check.valid || !check.hostname || !isAllowedGithubArchiveHost(check.hostname)) {
-        return {
-          valid: false,
-          error: 'Blocked unsafe or non-GitHub archive download URL or redirect target',
-        };
-      }
-      return check;
-    },
-    stripHeadersOnCrossOriginRedirect: ['authorization', 'cookie', 'x-api-key'],
-  });
+  let res: Response;
+  try {
+    const fetched = await safeOutboundFetch(archiveUrl, {
+      method: 'GET',
+      headers: baseHeaders,
+      timeoutMs: 15000,
+      allowRedirects: true,
+      maxRedirects: 3,
+      fetchImpl: env.fetchImpl,
+      dnsLookup: env.dnsLookup,
+      validateUrl: (rawUrl) => {
+        const check = validateUpstreamUrl(rawUrl, { allowCustomHttpsOrigin: true });
+        if (!check.valid || !check.hostname || !isAllowedGithubArchiveHost(check.hostname)) {
+          return {
+            valid: false,
+            error: 'Blocked unsafe or non-GitHub archive download URL or redirect target',
+          };
+        }
+        return check;
+      },
+      stripHeadersOnCrossOriginRedirect: ['authorization', 'cookie', 'x-api-key'],
+    });
+    res = fetched.response;
+  } catch (err) {
+    if (err instanceof ProxyError) {
+      throw new GitSyncError(err.message, 400);
+    }
+    throw err;
+  }
 
   if (!res.ok) {
     throw new GitSyncError(
       `GitHub returned HTTP ${res.status} for "${repo}@${ref}". Ensure the repository and ref exist (or configure a GitHub token for private repositories).`,
-      res.status === 404 ? 404 : 400
+      res.status === 404 ? 404 : res.status >= 500 ? 502 : 400
     );
   }
 
@@ -289,6 +299,10 @@ export async function syncProjectFilesFromGithub(
   } catch (err) {
     if (err instanceof ArchiveLimitExceededError || err instanceof ZipValidationError || err instanceof GitSyncError) {
       throw err;
+    }
+    if (err instanceof ProxyError) {
+      const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+      throw new GitSyncError(redactSecrets(err.message), status);
     }
     throw new GitSyncError(
       redactSecrets(err instanceof Error ? err.message : 'Failed to fetch repository archive from GitHub'),

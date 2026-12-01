@@ -108,7 +108,7 @@ gitRoutes.post('/api/webhooks/git/:token', async (c) => {
     deliveryId,
   });
 
-  return c.json(result.body, result.httpStatus as 200 | 202 | 400 | 401 | 403 | 404 | 413);
+  return c.json(result.body, result.httpStatus as 200 | 202 | 400 | 401 | 403 | 404 | 413 | 502);
 });
 
 gitRoutes.get('/api/git/triggers', authMiddleware(), requirePermission('projects.read'), async (c) => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -125,23 +126,41 @@ export class LocalD1Database implements D1DatabaseLike {
     this.raw.exec(
       `CREATE TABLE IF NOT EXISTS _wm_migrations (
         name TEXT PRIMARY KEY,
-        applied_at TEXT NOT NULL
+        applied_at TEXT NOT NULL,
+        checksum TEXT,
+        status TEXT NOT NULL DEFAULT 'applied',
+        error_message TEXT
       );`
     );
 
-    const appliedRows = this.raw.prepare(`SELECT name FROM _wm_migrations`).all() as Array<{ name: string }>;
-    const applied = new Set(appliedRows.map((r) => r.name));
+    const cols = this.raw.prepare(`PRAGMA table_info(_wm_migrations)`).all() as Array<{ name: string }>;
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('checksum')) {
+      this.raw.exec(`ALTER TABLE _wm_migrations ADD COLUMN checksum TEXT`);
+    }
+    if (!colNames.has('status')) {
+      this.raw.exec(`ALTER TABLE _wm_migrations ADD COLUMN status TEXT NOT NULL DEFAULT 'applied'`);
+    }
+    if (!colNames.has('error_message')) {
+      this.raw.exec(`ALTER TABLE _wm_migrations ADD COLUMN error_message TEXT`);
+    }
+
+    const appliedRows = this.raw
+      .prepare(`SELECT name, checksum, status FROM _wm_migrations`)
+      .all() as Array<{ name: string; checksum: string | null; status: string | null }>;
+    const rowMap = new Map(appliedRows.map((r) => [r.name, r]));
 
     // Handle pre-existing database created before _wm_migrations existed
-    if (applied.size === 0) {
+    if (rowMap.size === 0) {
       const usersTable = this.raw
         .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'`)
         .get() as { name?: string } | undefined;
       if (usersTable?.name) {
+        const nowIso = new Date().toISOString();
         this.raw
-          .prepare(`INSERT OR IGNORE INTO _wm_migrations (name, applied_at) VALUES (?, ?)`)
-          .run('0001_initial.sql', new Date().toISOString());
-        applied.add('0001_initial.sql');
+          .prepare(`INSERT OR IGNORE INTO _wm_migrations (name, applied_at, status) VALUES (?, ?, 'applied')`)
+          .run('0001_initial.sql', nowIso);
+        rowMap.set('0001_initial.sql', { name: '0001_initial.sql', checksum: null, status: 'applied' });
       }
     }
 
@@ -151,17 +170,50 @@ export class LocalD1Database implements D1DatabaseLike {
       .sort();
 
     for (const file of files) {
-      if (applied.has(file)) continue;
       const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      const checksum = createHash('sha256').update(sql).digest('hex');
+      const existing = rowMap.get(file);
+
+      if (existing && (existing.status ?? 'applied') === 'applied') {
+        if (existing.checksum && existing.checksum !== checksum) {
+          throw new Error(`Migration checksum drift detected for "${file}"`);
+        }
+        continue;
+      }
+
       this.raw.exec('BEGIN');
       try {
         this.raw.exec(sql);
         this.raw
-          .prepare(`INSERT INTO _wm_migrations (name, applied_at) VALUES (?, ?)`)
-          .run(file, new Date().toISOString());
+          .prepare(
+            `INSERT INTO _wm_migrations (name, applied_at, checksum, status, error_message)
+             VALUES (?, ?, ?, 'applied', NULL)
+             ON CONFLICT(name) DO UPDATE SET
+               applied_at = excluded.applied_at,
+               checksum = excluded.checksum,
+               status = 'applied',
+               error_message = NULL`
+          )
+          .run(file, new Date().toISOString(), checksum);
         this.raw.exec('COMMIT');
       } catch (err) {
-        this.raw.exec('ROLLBACK');
+        try {
+          this.raw.exec('ROLLBACK');
+        } catch {
+          // Ignore if no transaction is active
+        }
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.raw
+          .prepare(
+            `INSERT INTO _wm_migrations (name, applied_at, checksum, status, error_message)
+             VALUES (?, ?, ?, 'failed', ?)
+             ON CONFLICT(name) DO UPDATE SET
+               applied_at = excluded.applied_at,
+               checksum = excluded.checksum,
+               status = 'failed',
+               error_message = excluded.error_message`
+          )
+          .run(file, new Date().toISOString(), checksum, errMsg);
         throw err;
       }
     }

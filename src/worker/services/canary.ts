@@ -330,7 +330,7 @@ export async function updateCanaryRollout(
   );
 
   const now = new Date().toISOString();
-  await env.DB.prepare(
+  const updateRes = await env.DB.prepare(
     `UPDATE worker_canary_rollouts SET
       canary_percentage = ?,
       status = ?,
@@ -338,8 +338,10 @@ export async function updateCanaryRollout(
       degradation_alert_sent_at = CASE WHEN ? = 1 THEN NULL ELSE degradation_alert_sent_at END,
       cf_deployment_id = ?,
       rollback_reason = ?,
+      evaluation_lock_id = NULL,
+      evaluation_lock_until = NULL,
       updated_at = ?
-     WHERE id = ?`
+     WHERE id = ? AND status = 'active'`
   )
     .bind(
       nextPercentage,
@@ -352,6 +354,10 @@ export async function updateCanaryRollout(
       rollout.id
     )
     .run();
+
+  if (Number(updateRes.meta?.changes ?? 0) === 0) {
+    throw new Error('Canary rollout state changed concurrently; retry if rollout is still active');
+  }
 
   await recordAuditLog(env, {
     organizationId: params.organizationId,

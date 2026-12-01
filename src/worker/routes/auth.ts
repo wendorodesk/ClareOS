@@ -2448,12 +2448,42 @@ authRoutes.get('/api/auth/oauth/linked', authMiddleware(), async (c) => {
 authRoutes.delete('/api/auth/oauth/linked/:id', authMiddleware(), requireVerifiedEmail('sensitive'), async (c) => {
   const auth = c.get('auth');
   const id = c.req.param('id');
-  const res = await c.env.DB.prepare(`DELETE FROM user_oauth_accounts WHERE id = ? AND user_id = ?`)
+
+  const existing = await c.env.DB.prepare(
+    `SELECT id FROM user_oauth_accounts WHERE id = ? AND user_id = ?`
+  )
     .bind(id, auth.userId)
-    .run();
-  if ((res.meta?.changes ?? 0) === 0) {
+    .first<{ id: string }>();
+  if (!existing) {
     return c.json({ error: 'Linked SSO account not found' }, 404);
   }
+
+  const [userRow, passkeyCountRow, oauthCountRow] = await Promise.all([
+    c.env.DB.prepare(`SELECT password_updated_at FROM users WHERE id = ?`)
+      .bind(auth.userId)
+      .first<{ password_updated_at: string | null }>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM webauthn_credentials WHERE user_id = ?`)
+      .bind(auth.userId)
+      .first<{ cnt: number }>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM user_oauth_accounts WHERE user_id = ?`)
+      .bind(auth.userId)
+      .first<{ cnt: number }>(),
+  ]);
+
+  const hasPassword = Boolean(userRow?.password_updated_at);
+  const passkeyCount = Number(passkeyCountRow?.cnt ?? 0);
+  const oauthCount = Number(oauthCountRow?.cnt ?? 0);
+
+  if (!hasPassword && passkeyCount === 0 && oauthCount <= 1) {
+    return c.json(
+      { error: 'Cannot unlink your last sign-in method without a password or passkey configured.' },
+      400
+    );
+  }
+
+  await c.env.DB.prepare(`DELETE FROM user_oauth_accounts WHERE id = ? AND user_id = ?`)
+    .bind(id, auth.userId)
+    .run();
   return c.json({ success: true });
 });
 

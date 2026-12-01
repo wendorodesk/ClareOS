@@ -1,0 +1,175 @@
+Phase 0 — Repository Audit Verification & Prioritized Implementation Plan
+All findings below are verified directly against the current repository source code. No files have been modified.
+Baseline Verification Snapshot (Read-Only)
+npm run lint (tsc --noEmit): Passed (exit 0).
+npm run migrations:check (tsx scripts/migrate-d1.ts): Failed — migrations/ contains 0013–0017, which are not registered in REQUIRED_MIGRATIONS inside src/worker/d1-bootstrap.ts.
+npm test (vitest run): 10 failed | 15 passed | 1 skipped test files (23 failed | 144 passed | 1 skipped tests). Observed failures include tests/remediation-regressions.test.ts (e.g., cancelDeploymentJob message expectation, requireJwt decryption failure handling, wranglerCheck.r2Enabled) and tests/security-hardening.test.ts (tests 25, 33, 35 around ensureAutoEncryptionKey). Fixing or reconciling pre-existing test regressions should be tracked alongside Phase 1.
+1. Verification of the 9 Critical Reliability Findings
+Finding 1 — Git Webhook Auto-Deploy Deploys Stale project_files Snapshot
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/routes/git.ts: POST /api/webhooks/git/:token, POST /api/git/import-repo (lines 208–432)
+src/worker/services/git-deploy.ts: processGithubWebhook (lines 496–727), executeGitTriggerDeployment (lines 729–890)
+src/worker/services/deployment-engine.ts: createDeploymentBatch
+Actual Runtime Behavior: processGithubWebhook verifies X-Hub-Signature-256, deduplicates X-GitHub-Delivery via claimWebhookDelivery, extracts branch, commitSha, commitMessage, and pusher, and directly invokes executeGitTriggerDeployment → createDeploymentBatch. It never fetches source code from GitHub at commitSha (whereas POST /api/git/import-repo already implements SSRF-guarded zipball download, ZIP path-traversal sanitization, size/file-count caps, and project_files + R2 upsert). As a result, auto-deploy re-deploys the existing database snapshot in project_files labeled with the new commit SHA.
+Dependencies: Encrypted GitHub credentials/OAuth/App installation tokens for private repositories (project_git_triggers currently only stores encrypted_webhook_secret); SSRF & ZIP-bomb limits; revision snapshot & stale-file pruning semantics.
+Security Implications: Fetching archives during webhooks requires SSRF-safe URL construction pinned to GitHub (codeload.github.com / api.github.com), strict ZIP traversal/size/file-count validation, encrypted storage of any GitHub access token, and rollback/isolation so failed fetches or malformed archives never overwrite the currently active project files prior to snapshot creation.
+Risk of Changing It: Medium-High — webhook payload parsing, existing ZIP/file preservation rules, and idempotent git_webhook_deliveries claims must remain intact; deleting files removed in Git commits requires careful handling so ClareOS-managed files aren't unexpectedly wiped unless synced deliberately.
+Recommended Implementation: Extract the zipball fetch/unzip/sanitize pipeline from src/worker/routes/git.ts into a shared service (src/worker/services/git-source.ts), support optional encrypted per-trigger or org GitHub PAT/App tokens for private repos, download & validate the archive at commitSha (or branch ref) inside executeGitTriggerDeployment before calling createDeploymentBatch, and persist updated/pruned files atomically to the new revision.
+Finding 2 — Canary Health Evaluation Is Not Automatically Scheduled
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/services/canary.ts: evaluateCanaryHealth, updateCanaryRollout, listCanaryRollouts
+src/worker/routes/canary.ts: POST /api/canary/rollouts/:id/evaluate
+src/worker/index.ts: handleScheduledSync (lines 178–220)
+Actual Runtime Behavior: handleScheduledSync (*/15 * * * *) executes syncAllConnectedAccounts, cleanupExpiredAuthRecords, cleanupExpiredOperationalRecords, recoverExpiredDeploymentLeases, and recoverPendingDeploymentOutbox. evaluateCanaryHealth has zero cron or queue callers and only executes when manually called via HTTP (or with simulatedErrorRate). Additionally, evaluateCanaryHealth queries cf.queryWorkerAnalytics at script level (workersInvocationsAdaptive 1h buckets without version separation) and calls updateCanaryRollout without an atomic lock/CAS check against concurrent cron + manual evaluations.
+Dependencies: Connected Cloudflare account token resolution; GraphQL Analytics API (queryWorkerAnalytics) and/or linked_proxy_mapping_id metrics; alerts.ts (dispatchAlertEvent).
+Security Implications: Scheduled evaluations run without a user session (actorUserId), requiring clean system-actor audit records while strictly scoping token resolution and rollout mutations by organization_id.
+Risk of Changing It: Medium — false-positive auto-rollbacks if GraphQL analytics aggregate errors from the stable version or transient cold starts, or race conditions if multiple cron runs overlap.
+Recommended Implementation: Add a scheduled sweep helper (e.g., evaluateActiveCanaryRollouts(env)) wired into handleScheduledSync with a D1 lease/timestamp guard (last_evaluated_at cooldown + atomic UPDATE ... WHERE status = 'active') and structured telemetry recording whether metrics came from script-level GraphQL analytics or linked proxy health/traffic.
+Finding 3 — Proxy Health Monitoring Is Manual & E2E Tests Execute In-Process
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/services/proxy-service.ts: probeUpstreamHealth (lines 1112–1166), testProxyMapping (lines 2136–2290)
+src/worker/index.ts: handleScheduledSync (lines 178–220)
+src/worker/services/alerts.ts: dispatchAlertEvent
+Actual Runtime Behavior: Neither probeUpstreamHealth nor testProxyMapping runs on any schedule; proxy.unhealthy alerts only fire during manual upstream tests (testProxyMapping without testE2EForward). When testE2EForward: true is passed, testProxyMapping constructs a synthetic Request('https://' + public_hostname + path) and invokes handleProxyRequest(...) in-process, which tests ClareOS's proxy router + outbound upstream fetch but never verifies public DNS resolution, Cloudflare edge SSL/TLS certificates, or the live Zone Worker Route on Cloudflare.
+Dependencies: PROXY_KV, cloudflare-api.ts (listDnsRecords, listWorkerRoutes), alerts.ts, external fetch / DNS-over-HTTPS (cloudflare-dns.com) for public DNS/TLS verification, and cron subrequest budgets.
+Security Implications: SSRF protections (safeOutboundFetch, validateUpstreamUrl) must be preserved on both upstream origin probes and external public-hostname probes (blocking private/loopback/link-local IPs). Unbounded external probes in a single cron invocation can hit Cloudflare Worker subrequest limits.
+Risk of Changing It: Medium — running checks for many mappings synchronously in handleScheduledSync risks Worker CPU/subrequest exhaustion; also distinguishing "origin failure" vs "DNS/SSL/route misconfiguration" is critical so alerts aren't noisy.
+Recommended Implementation: Split proxy diagnostics into explicit layers (originProbe, inProcessRouterTest, and publicEdgeProbe checking DNS resolution + external HTTPS response + Worker route presence), add a batched/throttled runScheduledProxyHealthChecks(env) to handleScheduledSync (updating last_health_check_at oldest-first within a bounded batch), and dispatch proxy.unhealthy / recovery alerts consistently.
+Finding 4 — Live Tail Only Provides a Copyable WebSocket URL (No In-Browser Stream)
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/routes/observability.ts: POST /api/observability/tails, GET /api/observability/tails, DELETE /api/observability/tails/:id
+src/worker/cloudflare-api.ts: listWorkerTails, createWorkerTail, deleteWorkerTail (lines 1204–1250)
+src/components/monitoring/MonitoringView.tsx (lines 688–784)
+src/worker/security-headers.ts: buildContentSecurityPolicy (connect-src, line 111)
+Actual Runtime Behavior: MonitoringView exposes a free-text script input (no synced Worker selector), calls POST /api/observability/tails to create a Cloudflare tail session, and renders the returned wss:// URL with a copy button. No WebSocket connection, log line viewer, JSON inspector, level filter, or pause/reconnect handling exists in the UI. Additionally, security-headers.ts line 111 sets connect-src 'self' in production (blocking direct browser WebSockets to wss://tail.developers.cloudflare.com).
+Dependencies: security-headers.ts CSP policy or a same-origin WebSocket relay (WebSocketPair in Cloudflare Workers + ws upgrade in server.ts for Node/Express), account_worker_inventory for a Worker picker, Cloudflare Tail trace-v1 protocol formatting.
+Security Implications: Cloudflare tail URLs are pre-authenticated short-lived credentials; copying/exposing raw authenticated URLs in logs or UI increases exposure, while loosening production CSP connect-src broadly weakens exfiltration protection. A same-origin authenticated WebSocket proxy/relay route enforces RBAC (logs.read), org ownership, and keeps connect-src 'self' strict (requiring only 'self' WebSocket or explicit wss: self-origin).
+Risk of Changing It: Low-Medium — dual runtime support (server.ts Node WebSocket upgrade vs Cloudflare Worker WebSocketPair upgrade) must work cleanly in both local Express dev and edge Worker production.
+Recommended Implementation: Add a Worker selector populated from /api/workers in MonitoringView, implement an authenticated same-origin WebSocket relay endpoint (/api/observability/tails/:id/stream) handling WebSocketPair (CF Workers) + Node ws upgrade, and build a live streaming log console (status/exception badges, search/filter, pause/clear, JSON expand, auto-expiry countdown).
+Finding 5 — Project Deployment Uploads Raw Source Without Build / Bundle / Transpile
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/services/deployment-engine.ts: processDeploymentJob (lines 938–948), createDeploymentBatch
+src/worker/services/wrangler-config.ts: maybeRunLocalWranglerDeploy (lines 943–1009, unreferenced)
+src/worker/cloudflare-api.ts: uploadWorkerModule
+Actual Runtime Behavior: processDeploymentJob reads project_files / R2 revision snapshot files verbatim and uploads them directly via cf.uploadWorkerModule. There is no dependency resolution (package.json), TypeScript-to-JS compilation, or bundling (esbuild/Rollup) for multi-file imports or npm packages. maybeRunLocalWranglerDeploy exists in wrangler-config.ts gated by ENABLE_LOCAL_WRANGLER_DEPLOY=true + Node child_process, has zero callers, and cannot execute inside the Cloudflare Workers runtime.
+Dependencies: esbuild / esbuild-wasm (edge-compatible WASM bundler vs Node esbuild in full-stack runtime) or an external build step/registry for npm dependencies; worker_projects / project_files entrypoint & tsconfig.json / package.json metadata.
+Security Implications: Installing arbitrary npm packages or executing user build scripts (postinstall) inside the control-plane process creates RCE/supply-chain risks. Any edge/in-app bundling must isolate file resolution strictly to the project's virtual filesystem (no host filesystem reads) and forbid arbitrary shell execution in multi-tenant environments.
+Risk of Changing It: High — naive bundling could break projects that intentionally deploy multi-module ESM files or depend on Cloudflare built-ins (cloudflare:workers, node:* under nodejs_compat).
+Recommended Implementation: Introduce a deterministic virtual-FS bundler stage (src/worker/services/bundler.ts) using esbuild-wasm (with optional opt-in build mode) to transpile .ts/.tsx and resolve internal relative imports cleanly while externalizing cloudflare:* and node:*; clearly flag external npm dependencies when unsupported without a pre-bundled artifact or external CI build runner, and preserve raw module upload as a zero-overhead mode for plain JS/ESM projects.
+Finding 6 — Disconnected Backend & Frontend Modules (dns.ts, security-center.ts, cloudflare-ai.ts, broker.ts, SecurityCenterView.tsx, CloudflareAiView.tsx)
+Verified Status: Confirmed (with Schema Drift Discovered)
+Relevant Files & Functions:
+Backend route modules not mounted in src/worker/index.ts:
+src/worker/routes/dns.ts (dnsRoutes)
+src/worker/routes/security-center.ts (securityCenterRoutes)
+src/worker/routes/cloudflare-ai.ts (cloudflareAiRoutes)
+src/worker/routes/broker.ts (brokerRoutes)
+Frontend views not imported in src/App.tsx or src/components/layout/navigation.ts:
+src/components/SecurityCenterView.tsx
+src/components/CloudflareAiView.tsx
+CRITICAL SUB-FINDING (Schema Mismatch): migrations/0013_platform_integrations.sql defines cloudflare_access_configs with columns (organization_id, enabled, team_domain, audience_tag, allowed_idp_ids_json, auto_provision_role, updated_by, updated_at). However, src/worker/routes/security-center.ts (lines 205, 261–271) queries and inserts (id, organization_id, team_domain, audience_tag, enabled, enforce_admin_routes, auto_provision_users, created_by, created_at, updated_at) — causing runtime SQLite no such column errors if mounted as-is!
+Actual Runtime Behavior: All endpoints in dns.ts, security-center.ts, cloudflare-ai.ts, and broker.ts return 404 in runtime. DomainsAndZonesPanel.tsx is read-only (customDomains + zoneRoutes) while the only DNS write flow is embedded inside ProxyCreateWizard.tsx (192.0.2.1 placeholder). CloudflareOAuthPanel.tsx uses the mounted /api/integrations/cloudflare/* (0017) routes rather than broker.ts (0014/0015).
+Dependencies: d1-bootstrap.ts registration of migrations 0013–0017; schema reconciliation for cloudflare_access_configs; RBAC permission enforcement (resources.read/write/destructive, security.manage, ai.use); Cloudflare API methods in cloudflare-api.ts / cloudflare-platform-api.ts.
+Security Implications: Reconciling security-center.ts Access config with 0013 schema prevents SQL failures and ensures Access enforcement toggles (enforce_admin_routes, auto_provision_users / auto_provision_role) are audited and email-verified (requireVerifiedEmail('sensitive')). broker.ts routes include public callback/well-known paths that must retain strict domain/signature verification before mounting.
+Risk of Changing It: Medium — mounting security-center.ts before aligning cloudflare_access_configs will fail at runtime; mounting broker.ts without reconciling it against cloudflare-integrations.ts could expose duplicate/conflicting OAuth UX.
+Recommended Implementation: First reconcile d1-bootstrap.ts migrations 0013–0017 and align cloudflare_access_configs columns (non-destructive ALTER TABLE / unified column mapping). Then mount dnsRoutes, securityCenterRoutes, cloudflareAiRoutes, and (if centralized broker mode is enabled/desired) brokerRoutes in src/worker/index.ts; wire SecurityCenterView and CloudflareAiView into App.tsx + navigation.ts; and add DNS record CRUD + guided templates to DomainsAndZonesPanel.tsx.
+Finding 7 — wrangler-config.ts Synthesis & Resource Provisioning Have No Live Callers
+Verified Status: Confirmed
+Relevant Files & Functions:
+src/worker/services/wrangler-config.ts: generateWranglerToml, detectProjectDependencies, buildProvisioningPlan, provisionMissingResources, verifyDeploymentEndpointHealth, maybeRunLocalWranglerDeploy
+migrations/0013_platform_integrations.sql: cloudflare_resources, deployment_provisioning_runs
+Actual Runtime Behavior: Zero imports or callers exist anywhere in src/worker/routes/* or src/worker/services/deployment-engine.ts. Consequently, importing/creating projects does not synthesize wrangler.toml bindings, auto-detect missing D1/R2/KV/Queue bindings, provision resources before deployment, or run post-deploy live endpoint health verification.
+Dependencies: Registration of migration 0013 (cloudflare_resources, deployment_provisioning_runs) in d1-bootstrap.ts; worker_projects / project_files; deployment preflight & post-deploy hooks in deployment-engine.ts and /api/projects/* / /api/deployments/*.
+Security Implications: Automatic provisioning creates billable/persistent Cloudflare infrastructure resources (D1, R2, KV, Queues), so it must require explicit user confirmation (confirm: true or dry-run plan step first), resources.write + verified email permissions, and never auto-delete existing resources.
+Risk of Changing It: Medium — auto-provisioning unconditionally during deploy could pollute accounts with duplicate resources if naming/discovery isn't idempotent.
+Recommended Implementation: Expose preview/plan (GET/POST /api/projects/:id/provisioning-plan) and explicit confirm-and-provision (POST /api/projects/:id/provision) routes backed by wrangler-config.ts + 0013 tables, plus optional pre-deploy dependency check and post-deploy verifyDeploymentEndpointHealth inside processDeploymentJob.
+Finding 8 — d1-bootstrap.ts Stops at Migration 0012 While 0013–0017 Exist
+Verified Status: Confirmed (Broken migrations:check & Incomplete Bootstrap)
+Relevant Files & Functions:
+src/worker/d1-bootstrap.ts: REQUIRED_MIGRATIONS (lines 4–17), performBootstrap (lines 950–1081)
+scripts/migrate-d1.ts: compares migrations/*.sql against REQUIRED_MIGRATIONS
+Unregistered files: /migrations/0013_platform_integrations.sql through /migrations/0017_cloudflare_oauth_integrations.sql
+Actual Runtime Behavior: npm run migrations:check immediately fails because REQUIRED_MIGRATIONS ends at 0012_security_and_reliability_hardening.sql. Runtime schema initialization relies on ad-hoc workarounds (e.g., cloudflare-integrations.ts runs its own ensureCloudflareIntegrationTables for 0017), while tables from 0013 (auth_tokens, cloudflare_resources, cloudflare_access_configs, turnstile_used_tokens, deployment_provisioning_runs), 0014/0015 (broker tables), and 0016 (_wm_source_blobs) are skipped in fresh runtime-bootstrapped DBs, and DISABLE_RUNTIME_MIGRATIONS=true fail-closed checks pass falsely without 0013–0017.
+Dependencies: LocalD1Database test/local runner, Cloudflare D1 production migrations (deploy:migrate), security-center.ts column alignment for 0013.
+Security Implications: Missing turnstile_used_tokens (0013) breaks Turnstile single-use replay protection if Turnstile verification relies on it; missing 0013–0017 fails closed at runtime on routes expecting those tables unless d1-bootstrap.ts is authoritative.
+Risk of Changing It: Low-Medium — must be idempotent across databases that already had 0013–0017 applied via CLI (wrangler d1 migrations apply) OR had partial runtime creation via ensureCloudflareIntegrationTables (0017). Using CREATE TABLE IF NOT EXISTS and ensureColumnExists mirrors the safe pattern already used for 0001–0012.
+Recommended Implementation: Register 0013 through 0017 in REQUIRED_MIGRATIONS inside src/worker/d1-bootstrap.ts with idempotent table/index/column steps (handling any column reconciliation for cloudflare_access_configs safely via ensureColumnExists), remove duplicate ad-hoc DDL once centralized, and verify npm run migrations:check passes.
+Finding 9 — wrangler.toml Comments Out Queue Bindings While Production Runtime Expects DEPLOY_QUEUE
+Verified Status: Confirmed (Production Deployment Trap)
+Relevant Files & Functions:
+wrangler.toml: lines 30–41 (commented [[queues.producers]] / [[queues.consumers]]) and [vars] ENVIRONMENT = "production"
+src/worker/services/deployment-engine.ts: dispatchDeploymentJob (lines 102–127), runDeploymentPreflight (lines 1923–1948)
+src/worker/index.ts: handleQueueBatch (lines 153–176)
+Actual Runtime Behavior: wrangler.toml comments out DEPLOY_QUEUE with a comment claiming ClareOS falls back cleanly to Worker background tasks. In reality, wrangler.toml sets ENVIRONMENT = "production", and dispatchDeploymentJob throws when isProductionRuntime(env) && env.ALLOW_NON_DURABLE_QUEUE !== 'true' without DEPLOY_QUEUE. As a result, out-of-the-box deployments using wrangler.toml fail immediate dispatch and stall batches in deployment_outbox (pending) until the 15-minute cron recovery attempts fallback — or fail preflight checks.
+Dependencies: Cloudflare Workers Paid plan requirement for Queues vs Free plan compatibility (ALLOW_NON_DURABLE_QUEUE / ctx.waitUntil + D1 lease/outbox recovery).
+Security & Availability Implications: Pretending durable queueing exists when ctx.waitUntil is used risks truncated deployments if isolate lifetime ends; conversely, blocking deploys unexpectedly with mismatched wrangler.toml comments breaks setup on Cloudflare Free tier.
+Risk of Changing It: Low-Medium — changing default runtime behavior must preserve fail-closed reliability warnings while matching actual deployment docs/templates (wrangler.toml, scripts/cloudflare-deploy.ts, tests/remediation-regressions.test.ts).
+Recommended Implementation: Make Queue vs Background-Execution mode explicit and consistent: align wrangler.toml comments/vars, surface durable vs non-durable queue status accurately in preflight/UI (DeploymentsView / system readiness), support DEPLOY_QUEUE cleanly when bound (paid plan), and provide a clearly documented explicit ALLOW_NON_DURABLE_QUEUE / D1-lease + waitUntil mode (with accurate UI warning and cron recovery) when Queues are unavailable.
+2. Disconnected Existing Features Inventory
+DNS Management (src/worker/routes/dns.ts): Complete zone creation/listing, DNS record CRUD, and BIND zone export/import endpoints exist (dnsRoutes), but are unmounted in src/worker/index.ts and lack a full UI in DomainsAndZonesPanel.tsx.
+Security Center (src/worker/routes/security-center.ts + src/components/SecurityCenterView.tsx): Custom WAF rulesets, IP firewall rules, GraphQL security events, Cloudflare Access config/apps/policies, and Turnstile widgets are built in both backend and React UI, but disconnected from index.ts, App.tsx, and navigation.ts — and blocked by the cloudflare_access_configs schema drift against migration 0013.
+Cloudflare AI (src/worker/routes/cloudflare-ai.ts + src/components/CloudflareAiView.tsx): Workers AI model catalog/inference and AI Gateway CRUD/logs exist, completely unmounted/unrouted.
+Central OAuth Broker (src/worker/routes/broker.ts): Broker registration, domain verification, secret rotation/recovery, and OAuth token exchange endpoints exist (0014/0015), unmounted in index.ts, while the UI currently connects via /api/integrations/cloudflare/* (CloudflareOAuthPanel.tsx).
+Wrangler Config & Resource Provisioning (src/worker/services/wrangler-config.ts): Dependency detection, wrangler.toml synthesis, provisioning plan & execution, and endpoint verification exist with zero callers.
+3. Missing Capabilities
+Beginner Onboarding & Mode Experience: No guided setup checklist ("Connect Cloudflare → Deploy Worker → Connect Domain → Enable HTTPS/Monitoring"), plain-English concept explanations/glossary hints, or Progressive Simplicity vs Developer Workspace mode.
+Interactive Browser Live Tail & Real-Time Log Filtering: No WebSocket streaming log console in MonitoringView.tsx.
+Automated Continuous Health & Canary Loops: No scheduled canary evaluator or scheduled proxy/SSL/DNS health monitoring with automated alerting.
+Real Git Source Synchronization & Build Pipeline: No commit archive fetch on webhook push, no private-repo GitHub token/app support, and no optional edge-safe TypeScript/bundle pipeline.
+Unified Domain/DNS + Proxy Troubleshooting: No plain-language DNS/SSL/Route readiness diagnostic check or beginner-friendly DNS wizard in DomainsAndZonesPanel.tsx.
+Full Worker Script Lifecycle UX: workers.ts only lists/syncs inventory; lacks direct Worker route/custom-domain inspection or script quick-actions from inventory.
+4. Key Dependencies & Risks
+Database Migration Compatibility (0013–0017): Existing production/local DBs may already have applied 0013–0017 via wrangler, have partial 0017 tables from cloudflare-integrations.ts, or stopped at 0012. Bootstrap steps must be 100% idempotent (IF NOT EXISTS + column checks) and reconcile cloudflare_access_configs without data loss.
+Cloudflare Plan Constraints: Queues, Workers Paid limits (subrequests/CPU), Live Tail, and GraphQL Analytics filters behave differently across Free vs Paid Cloudflare accounts; ClareOS must degrade gracefully and state clearly when a capability requires a higher plan or permission scope.
+Existing Test Suite Health: 23 baseline test failures already exist (including ENCRYPTION_KEY leakage or behavior drift in remediation-regressions.test.ts and security-hardening.test.ts) and must be triaged first so test feedback during Phases 1–6 is trustworthy.
+RBAC, Email Verification & Secret Protection: All newly mounted routes (dns, security-center, cloudflare-ai, broker, wrangler-config, Live Tail stream) must preserve authMiddleware(), requirePermission(...), requireVerifiedEmail('sensitive'), tenant organization_id isolation, and redactSecrets guarantees.
+5. Exact Files Likely to Change (By Phase)
+Phase 1 (Reliability, Migrations, Baseline Tests & Core Engine Fixes):
+src/worker/d1-bootstrap.ts, migrations/ (only additive compatibility if needed for cloudflare_access_configs), scripts/migrate-d1.ts
+src/worker/index.ts (scheduled canary + proxy checks, mount verification)
+src/worker/services/git-deploy.ts, src/worker/routes/git.ts, new src/worker/services/git-source.ts
+src/worker/services/canary.ts, src/worker/routes/canary.ts
+src/worker/services/proxy-service.ts, src/worker/routes/proxy.ts
+src/worker/services/deployment-engine.ts, src/worker/services/wrangler-config.ts, wrangler.toml
+tests/ (fixing baseline regressions + adding Phase 1 tests)
+Phase 2 (Reconnect Existing Capabilities):
+src/worker/index.ts (mount dnsRoutes, securityCenterRoutes, cloudflareAiRoutes, decide/wire brokerRoutes)
+src/worker/routes/security-center.ts (reconcile cloudflare_access_configs schema & error handling)
+src/App.tsx, src/components/layout/navigation.ts, src/components/layout/Sidebar.tsx
+src/components/resources/DomainsAndZonesPanel.tsx (DNS CRUD + import/export UI)
+src/components/SecurityCenterView.tsx, src/components/CloudflareAiView.tsx, src/components/ProjectsView.tsx (provisioning & wrangler.toml preview/deploy actions)
+Phase 3 (Live Tail & Monitoring Upgrade):
+src/worker/routes/observability.ts, server.ts, src/worker/security-headers.ts
+src/components/monitoring/MonitoringView.tsx
+Phase 4 (Build/Bundling Pipeline & Git/Canary Polish):
+package.json (esbuild-wasm if edge bundling selected), new src/worker/services/bundler.ts, src/worker/services/deployment-engine.ts, src/worker/services/git-deploy.ts, src/components/ProjectsView.tsx, src/components/GitDeployView.tsx
+Phase 5 (Beginner-Friendly Experience & Guided Workflows):
+src/components/OverviewView.tsx, src/components/layout/navigation.ts, src/components/GettingStartedChecklist.tsx (or equivalent), src/components/proxy/ProxyCreateWizard.tsx, src/components/resources/DomainsAndZonesPanel.tsx, shared help/mode context
+Phase 6 (Verification, Security Audit & Hardening):
+End-to-end Vitest suites, npm run lint, npm run migrations:check, npm run build
+6. Recommended Implementation Order
+Step 1 — Stabilize Foundation (Baseline Tests + D1 Bootstrap 0013–0017 + Queue Readiness):
+Register 0013–0017 cleanly in src/worker/d1-bootstrap.ts (reconciling cloudflare_access_configs columns cleanly) so npm run migrations:check passes.
+Triage and resolve the existing baseline test failures so npm test provides a clean green gate.
+Fix wrangler.toml / deployment-engine.ts Queue vs ALLOW_NON_DURABLE_QUEUE mismatch so production deployments never silently stall.
+Step 2 — Fix Core Automation & Data Integrity Bugs:
+Git Auto-Deploy Source Fetch: Extract shared GitHub archive fetcher + validator; support optional encrypted GitHub token on triggers; pull target commit files before creating revision snapshot.
+Scheduled Canary Evaluation: Add bounded, atomic cron sweep in handleScheduledSync (src/worker/index.ts) + canary.ts with clear metric attribution and alert dispatch.
+Scheduled Proxy & Real Public Edge Health Checks: Split probeUpstreamHealth, internal router check, and external public HTTPS/DNS/TLS verification; schedule throttled health sweeps in handleScheduledSync with proxy.unhealthy alerts.
+Step 3 — Reconnect Disconnected Modules (Phase 2):
+Mount dnsRoutes, securityCenterRoutes (post schema fix), and cloudflareAiRoutes in src/worker/index.ts; wire SecurityCenterView, CloudflareAiView, and full DNS management in DomainsAndZonesPanel.tsx.
+Integrate wrangler-config.ts (buildProvisioningPlan, provisionMissingResources, generateWranglerToml, verifyDeploymentEndpointHealth) into project/deployment endpoints & UI.
+Decide single-path vs optional activation for brokerRoutes relative to existing /api/integrations/cloudflare/* OAuth so account connection has zero dead endpoints.
+Step 4 — Interactive Live Tail & Observability (Phase 3):
+Add Worker selector and authenticated same-origin WebSocket Live Tail relay + interactive log console in MonitoringView.tsx.
+Step 5 — Edge-Safe TypeScript/ESM Bundling (Phase 4):
+Add opt-in virtual-FS bundling (esbuild-wasm or equivalent) to deployment-engine.ts with explicit dependency diagnostics for packages requiring external CI builds.
+Step 6 — Dual-Persona UX, Onboarding & Plain-Language Diagnostics (Phase 5):
+Add guided setup checklist, Simple vs Advanced workspace toggle, plain-English explanations & error remediation hints across domains, DNS, proxies, and deployments without hiding any Developer controls.
+Step 7 — Full Verification & Hardening Pass (Phase 6):
+Run full npm test, npm run lint, npm run migrations:check, and npm run build, verifying RBAC, tenant isolation, secret redaction, and browser E2E flows.

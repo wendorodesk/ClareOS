@@ -373,7 +373,7 @@ export function redactSecrets(input: string): string {
     .replace(/(cfat_|cfoa_|cfrt_|cfut_|v1\.[a-f0-9]{20,})[A-Za-z0-9_-]*/gi, '[REDACTED_CF_TOKEN]')
     .replace(/\bclsec_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_CLAREOS_SECRET]')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,})\b/g, '[REDACTED_GITHUB_TOKEN]')
-    .replace(/(https?:\/\/)([^:@\s/]+):([^@\s/]+)@/gi, '$1[REDACTED]@')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^:@\s/]+):([^@\s/]+)@/gi, '$1[REDACTED]@')
     .replace(
       /([?&](?:token|access_token|id_token|refresh_token|api_key|apikey|key|secret|client_secret|password|passwd|pwd|code|oauth_code|signature|sig|auth|session|session_id|sid|jwt|bearer|credential|private_key|x-amz-signature|x-amz-security-token)=)[^&#\s]*/gi,
       '$1[REDACTED]'

@@ -7,6 +7,7 @@ export interface Finding {
   commit: string;
   path: string;
   reason: string;
+  category: 'forbidden_path' | 'confirmed_credential';
 }
 
 export interface GitScanResult {
@@ -127,7 +128,7 @@ export function scanWorkingTree(rootDir: string, options?: { respectGitignore?: 
 
       for (const fp of FORBIDDEN_PATH_PATTERNS) {
         if (fp.regex.test(relPath)) {
-          findings.push({ commit: 'working-tree', path: relPath, reason: fp.label });
+          findings.push({ commit: 'working-tree', path: relPath, reason: fp.label, category: 'forbidden_path' });
         }
       }
 
@@ -141,7 +142,7 @@ export function scanWorkingTree(rootDir: string, options?: { respectGitignore?: 
         const content = buf.toString('utf8');
         for (const sp of SECRET_CONTENT_PATTERNS) {
           if (sp.regex.test(content)) {
-            findings.push({ commit: 'working-tree', path: relPath, reason: sp.label });
+            findings.push({ commit: 'working-tree', path: relPath, reason: sp.label, category: 'confirmed_credential' });
           }
         }
       } catch {
@@ -162,21 +163,24 @@ export function scanGitRepository(rootDir: string, options?: { runGitleaks?: boo
   const forbiddenPaths: Finding[] = [];
   const confirmedCredentials: Finding[] = [];
 
+  const wtForbidden: Finding[] = [];
+  const wtCreds: Finding[] = [];
+
   for (const wt of workingTreeViolations) {
-    if (FORBIDDEN_PATH_PATTERNS.some((fp) => fp.label === wt.reason)) {
-      forbiddenPaths.push(wt);
+    if (wt.category === 'forbidden_path') {
+      wtForbidden.push(wt);
     } else {
-      confirmedCredentials.push(wt);
+      wtCreds.push(wt);
     }
   }
 
   if (!fs.existsSync(gitDir)) {
     return {
-      status: forbiddenPaths.length > 0 || confirmedCredentials.length > 0 ? 'failed' : 'unverified',
+      status: wtForbidden.length > 0 || wtCreds.length > 0 ? 'failed' : 'unverified',
       historyComplete: false,
       workingTreeViolations,
-      forbiddenPaths,
-      confirmedCredentials,
+      forbiddenPaths: wtForbidden,
+      confirmedCredentials: wtCreds,
     };
   }
 
@@ -204,6 +208,7 @@ export function scanGitRepository(rootDir: string, options?: { runGitleaks?: boo
           commit: 'git-history',
           path: '.',
           reason: 'gitleaks detected potential secret in Git history',
+          category: 'confirmed_credential',
         });
       }
     }
@@ -212,6 +217,7 @@ export function scanGitRepository(rootDir: string, options?: { runGitleaks?: boo
   const commitsRaw = runGit(['rev-list', '--all'], rootDir).trim();
   const commits = commitsRaw ? commitsRaw.split(/\r?\n/).filter(Boolean) : [];
   const seenObjectIds = new Set<string>();
+  const historyForbiddenKeys = new Set<string>();
 
   for (const commit of commits) {
     const treeOut = runGit(['ls-tree', '-r', commit], rootDir);
@@ -225,7 +231,16 @@ export function scanGitRepository(rootDir: string, options?: { runGitleaks?: boo
 
       for (const fp of FORBIDDEN_PATH_PATTERNS) {
         if (fp.regex.test(filePath)) {
-          forbiddenPaths.push({ commit: commit.slice(0, 12), path: filePath, reason: fp.label });
+          const key = `${filePath}::${fp.label}`;
+          if (!historyForbiddenKeys.has(key)) {
+            historyForbiddenKeys.add(key);
+            forbiddenPaths.push({
+              commit: commit.slice(0, 12),
+              path: filePath,
+              reason: fp.label,
+              category: 'forbidden_path',
+            });
+          }
         }
       }
 
@@ -241,12 +256,31 @@ export function scanGitRepository(rootDir: string, options?: { runGitleaks?: boo
         if (content.includes('\0')) continue;
         for (const sp of SECRET_CONTENT_PATTERNS) {
           if (sp.regex.test(content)) {
-            confirmedCredentials.push({ commit: commit.slice(0, 12), path: filePath, reason: sp.label });
+            confirmedCredentials.push({
+              commit: commit.slice(0, 12),
+              path: filePath,
+              reason: sp.label,
+              category: 'confirmed_credential',
+            });
           }
         }
       } catch {
         // Ignore unreadable object
       }
+    }
+  }
+
+  for (const wt of wtForbidden) {
+    const key = `${wt.path}::${wt.reason}`;
+    if (!historyForbiddenKeys.has(key)) {
+      forbiddenPaths.push(wt);
+    }
+  }
+  const seenCredKeys = new Set(confirmedCredentials.map((c) => `${c.path}::${c.reason}`));
+  for (const wt of wtCreds) {
+    const key = `${wt.path}::${wt.reason}`;
+    if (!seenCredKeys.has(key)) {
+      confirmedCredentials.push(wt);
     }
   }
 

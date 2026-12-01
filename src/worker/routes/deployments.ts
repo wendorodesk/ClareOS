@@ -21,6 +21,7 @@ import {
   recoverExpiredDeploymentLeases,
   recoverPendingDeploymentOutbox,
   replayDeploymentDlqEntry,
+  resolveDeploymentDispatchMode,
   retryDeploymentJob,
   runDeploymentPreflight,
 } from '../services/deployment-engine';
@@ -356,6 +357,24 @@ deploymentRoutes.get(
       detail: appUrl
         ? `Canonical origin set (${appUrl}).`
         : 'APP_URL auto-configured from deployed *.workers.dev URL during `npm run deploy`.',
+    });
+
+    // 5. Deployment Queue Dispatch Mode
+    const dispatchMode = resolveDeploymentDispatchMode(c.env);
+    checks.push({
+      id: 'dispatch-queue',
+      label: 'Deployment Queue Dispatch Mode',
+      status: dispatchMode === 'durable' ? 'pass' : dispatchMode === 'misconfigured' ? 'fail' : 'warn',
+      detail:
+        dispatchMode === 'durable'
+          ? 'Durable Cloudflare Queue (DEPLOY_QUEUE) active.'
+          : dispatchMode === 'misconfigured'
+            ? 'DEPLOY_QUEUE is unbound and ALLOW_NON_DURABLE_QUEUE is not enabled in production; deployments are blocked.'
+            : 'Non-durable execution active (ALLOW_NON_DURABLE_QUEUE=true via ctx.waitUntil + D1 outbox recovery; lacks Cloudflare Queues durability guarantees).',
+      remediation:
+        dispatchMode !== 'durable'
+          ? 'Configure [[queues.producers]] and [[queues.consumers]] DEPLOY_QUEUE in wrangler.toml (Workers Paid) or set ALLOW_NON_DURABLE_QUEUE=true explicitly.'
+          : undefined,
     });
 
     const ready = checks.every((item) => item.status !== 'fail');

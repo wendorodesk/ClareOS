@@ -2,7 +2,11 @@ import { encryptSecret, generateSecureToken, generateUuid, redactSecrets, verify
 import { ZipValidationError, decryptSecretWithEnv, getEncryptionKey } from '../security';
 import type { WorkerEnv } from '../types';
 import { dispatchAlertEvent } from './alerts';
-import { createDeploymentBatch, runDeploymentPreflight } from './deployment-engine';
+import {
+  createDeploymentBatch,
+  resolveDeploymentDispatchMode,
+  runDeploymentPreflight,
+} from './deployment-engine';
 import { ArchiveLimitExceededError, GitSyncError, syncProjectFilesFromGithub } from './git-source';
 
 export interface GitTriggerRow {
@@ -178,9 +182,10 @@ export async function createGitTrigger(
     userId: string;
     projectId: string;
     repoFullName: string;
-    branchPattern: string;
-    environmentName: string;
-    deployMode: 'create-new' | 'update-existing';
+    branchPattern?: string;
+    branchFilter?: string;
+    environmentName?: string;
+    deployMode?: 'create-new' | 'update-existing';
     targetAccountIds: string[];
     scriptNameOverride?: string | null;
     webhookSecret?: string;
@@ -212,6 +217,11 @@ export async function createGitTrigger(
     throw new Error('One or more selected target accounts were not found');
   }
 
+  const resolvedBranchPattern =
+    (params.branchPattern ?? params.branchFilter ?? 'main').trim() || 'main';
+  const resolvedEnvironmentName = (params.environmentName ?? 'production').trim() || 'production';
+  const resolvedDeployMode = params.deployMode ?? 'update-existing';
+
   const rawSecret = (params.webhookSecret && params.webhookSecret.trim()) || generateSecureToken(24);
   const webhookToken = generateSecureToken(20);
   const keyVersion = env.ENCRYPTION_KEY_VERSION || 'v1';
@@ -238,9 +248,9 @@ export async function createGitTrigger(
       params.organizationId,
       params.projectId,
       params.repoFullName.trim(),
-      params.branchPattern.trim() || 'main',
-      params.environmentName.trim() || 'production',
-      params.deployMode,
+      resolvedBranchPattern,
+      resolvedEnvironmentName,
+      resolvedDeployMode,
       JSON.stringify(Array.from(new Set(params.targetAccountIds))),
       params.scriptNameOverride?.trim() || null,
       webhookToken,
@@ -851,6 +861,55 @@ export async function executeGitTriggerDeployment(
   let syncedFilesCount: number | null = null;
 
   if (shouldSyncSource) {
+    if (resolveDeploymentDispatchMode(env) === 'misconfigured') {
+      const msg =
+        'Git preflight check failed: DEPLOY_QUEUE is unbound and ALLOW_NON_DURABLE_QUEUE is not enabled in production.';
+      await recordGitDelivery(env, {
+        claimedRowId: meta.claimedRowId,
+        organizationId: trigger.organization_id,
+        triggerId: trigger.id,
+        deliveryId: meta.deliveryId,
+        eventType: meta.eventType,
+        branch: meta.branch,
+        commitSha: meta.commitSha,
+        commitMessage: meta.commitMessage,
+        pusher: meta.pusher,
+        status: 'failed',
+        errorMessage: msg,
+        httpStatus: 400,
+        outcomeBody: { error: msg },
+      });
+      return { httpStatus: 400, body: { error: msg } };
+    }
+
+    const acctPlaceholders = targetAccountIds.map(() => '?').join(',');
+    const targetAccountRows = await env.DB.prepare(
+      `SELECT id, status FROM cloudflare_accounts WHERE organization_id = ? AND id IN (${acctPlaceholders})`
+    )
+      .bind(trigger.organization_id, ...targetAccountIds)
+      .all<{ id: string; status: string }>();
+
+    const connectedTargets = targetAccountRows.results.filter((a) => a.status === 'connected');
+    if (connectedTargets.length === 0) {
+      const msg = 'Git preflight check failed: No connected target Cloudflare accounts are available for deployment.';
+      await recordGitDelivery(env, {
+        claimedRowId: meta.claimedRowId,
+        organizationId: trigger.organization_id,
+        triggerId: trigger.id,
+        deliveryId: meta.deliveryId,
+        eventType: meta.eventType,
+        branch: meta.branch,
+        commitSha: meta.commitSha,
+        commitMessage: meta.commitMessage,
+        pusher: meta.pusher,
+        status: 'failed',
+        errorMessage: msg,
+        httpStatus: 400,
+        outcomeBody: { error: msg },
+      });
+      return { httpStatus: 400, body: { error: msg } };
+    }
+
     const syncRef = meta.commitSha && meta.commitSha !== 'manual-dispatch' ? meta.commitSha : meta.branch;
     try {
       let githubToken: string | null = null;
