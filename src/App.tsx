@@ -13,6 +13,9 @@ import type { DocEntry } from './lib/docs-index';
 
 const AccountsView = lazy(() => import('./components/AccountsView').then((m) => ({ default: m.AccountsView })));
 const AuthView = lazy(() => import('./components/AuthView').then((m) => ({ default: m.AuthView })));
+const CloudflareAiView = lazy(() =>
+  import('./components/ai/CloudflareAiView').then((m) => ({ default: m.CloudflareAiView }))
+);
 const DeploymentsView = lazy(() => import('./components/DeploymentsView').then((m) => ({ default: m.DeploymentsView })));
 const DomainsWorkspaceView = lazy(() =>
   import('./components/domains/DomainsWorkspaceView').then((m) => ({ default: m.DomainsWorkspaceView }))
@@ -1145,6 +1148,15 @@ function AppShell() {
             <WorkersView
               accounts={accounts}
               userRole={user.role}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'cloudflare_ai' && (
+            <CloudflareAiView
+              accounts={accounts}
+              userRole={user.role}
+              userPermissions={user.permissions}
               onOpenDoc={openDoc}
             />
           )}

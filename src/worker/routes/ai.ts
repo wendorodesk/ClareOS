@@ -10,6 +10,13 @@ import {
   requirePermission,
   requireVerifiedEmail,
 } from '../security';
+import { CloudflareApiException } from '../../integrations/cloudflare';
+import {
+  confirmAndExecuteAiProposal,
+  diagnoseAndProposeWorkflowChange,
+  listAiWorkflowProposals,
+  rejectAiWorkflowProposal,
+} from '../services/ai-workflows-service';
 import type { AppVariables, WorkerEnv } from '../types';
 
 const aiRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
@@ -499,5 +506,155 @@ aiRoutes.post('/api/ai/sql-assist', authMiddleware(), requireVerifiedEmail('sens
     );
   }
 });
+
+aiRoutes.get('/api/ai/workflows/proposals', authMiddleware(), requirePermission('ai.use'), async (c) => {
+  const auth = c.get('auth');
+  const limit = Number(c.req.query('limit') || 30);
+  const proposals = await listAiWorkflowProposals(
+    c.env,
+    auth.organizationId,
+    Number.isFinite(limit) ? limit : 30
+  );
+  return c.json({ proposals });
+});
+
+aiRoutes.post(
+  '/api/ai/workflows/diagnose-and-propose',
+  authMiddleware(),
+  requireVerifiedEmail('sensitive'),
+  requirePermission('ai.use'),
+  async (c) => {
+    const auth = c.get('auth');
+    const rl = await checkRateLimit(c.env, `ai:${auth.organizationId}:${auth.userId}`, 30, 60);
+    if (rl.unavailable) {
+      return c.json({ error: 'Rate limiting service is temporarily unavailable.' }, 503);
+    }
+    if (!rl.allowed) {
+      return c.json({ error: 'AI rate limit exceeded. Please wait a minute and retry.' }, 429);
+    }
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        domain: z.enum(['dns', 'proxy', 'security', 'worker', 'deployment', 'ai_gateway']),
+        question: z.string().min(3).max(4000),
+        accountId: z.string().max(100).optional(),
+        zoneId: z.string().max(100).optional(),
+        gatewayId: z.string().max(100).optional(),
+        context: z.record(z.string(), z.unknown()).optional(),
+        workersAiModel: z.string().max(160).optional(),
+        candidateProposal: z
+          .object({
+            actionType: z.enum([
+              'advisory_only',
+              'create_dns_record',
+              'update_dns_record',
+              'create_waf_custom_rule',
+              'create_firewall_access_rule',
+              'update_ai_gateway',
+            ]),
+            title: z.string().min(2).max(160),
+            summary: z.string().min(2).max(600),
+            target: z
+              .object({
+                accountId: z.string().optional(),
+                zoneId: z.string().optional(),
+                zoneName: z.string().optional(),
+                gatewayId: z.string().optional(),
+                recordId: z.string().optional(),
+              })
+              .default({}),
+            parameters: z.record(z.string(), z.unknown()).default({}),
+          })
+          .optional(),
+      })
+      .safeParse(body);
+
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid workflow AI request payload', issues: parsed.error.flatten() }, 400);
+    }
+
+    const inputChars =
+      parsed.data.question.length +
+      JSON.stringify(parsed.data.context ?? {}).length +
+      JSON.stringify(parsed.data.candidateProposal ?? {}).length;
+
+    const quota = await checkAndConsumeOrgAiQuota(c.env, auth.organizationId, inputChars);
+    if (!quota.allowed) {
+      return c.json({ error: quota.error }, quota.status);
+    }
+
+    try {
+      const result = await diagnoseAndProposeWorkflowChange(
+        c.env,
+        auth.organizationId,
+        auth.userId,
+        parsed.data,
+        getClientIp(c)
+      );
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof CloudflareApiException) {
+        const status = (err.status >= 400 && err.status < 600 ? err.status : 400) as Parameters<typeof c.json>[1];
+        return c.json({ error: redactSecrets(err.message), rayId: err.rayId, cfCode: err.cfCode }, status);
+      }
+      return c.json(
+        { error: redactSecrets(err instanceof Error ? err.message : 'Workflow AI analysis failed') },
+        502
+      );
+    }
+  }
+);
+
+aiRoutes.post(
+  '/api/ai/workflows/proposals/:proposalId/confirm',
+  authMiddleware(),
+  requireVerifiedEmail('sensitive'),
+  requirePermission('ai.use'),
+  async (c) => {
+    const auth = c.get('auth');
+    const proposalId = c.req.param('proposalId') || '';
+    const body = await c.req.json().catch(() => null);
+    const confirmed = body?.confirm === true;
+
+    try {
+      const proposal = await confirmAndExecuteAiProposal(
+        c.env,
+        auth,
+        proposalId,
+        { confirm: confirmed },
+        getClientIp(c)
+      );
+      return c.json({ proposal });
+    } catch (err) {
+      if (err instanceof CloudflareApiException) {
+        const status = (err.status >= 400 && err.status < 600 ? err.status : 400) as Parameters<typeof c.json>[1];
+        return c.json({ error: redactSecrets(err.message), rayId: err.rayId, cfCode: err.cfCode }, status);
+      }
+      return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Proposal execution failed') }, 400);
+    }
+  }
+);
+
+aiRoutes.post(
+  '/api/ai/workflows/proposals/:proposalId/reject',
+  authMiddleware(),
+  requireVerifiedEmail('sensitive'),
+  requirePermission('ai.use'),
+  async (c) => {
+    const auth = c.get('auth');
+    const proposalId = c.req.param('proposalId') || '';
+    try {
+      const proposal = await rejectAiWorkflowProposal(c.env, auth, proposalId, getClientIp(c));
+      return c.json({ proposal });
+    } catch (err) {
+      if (err instanceof CloudflareApiException) {
+        const status = (err.status >= 400 && err.status < 600 ? err.status : 400) as Parameters<typeof c.json>[1];
+        return c.json({ error: redactSecrets(err.message) }, status);
+      }
+      return c.json({ error: redactSecrets(err instanceof Error ? err.message : 'Failed to reject proposal') }, 400);
+    }
+  }
+);
 
 export { aiRoutes };

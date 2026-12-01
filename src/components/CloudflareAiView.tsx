@@ -1,17 +1,40 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bot, Play, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../lib/api';
-import type { CloudflareAccount, PermissionKey, Role } from '../types/api';
-import { DocHelpButton } from './ui/DocHelpButton';
+import {
+  Activity,
+  Bot,
+  KeyRound,
+  LayoutDashboard,
+  Play,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import type {
+  AiGatewayProviderMeta,
+  AiProviderCredentialPublic,
+  CloudflareAccount,
+  CloudflareAiOverviewReport,
+  CloudflareAiSection,
+  ManagedAiGatewayItem,
+  PermissionKey,
+  Role,
+  WorkersAiModelItem,
+} from '../types/api';
+import { AiAnalyticsSection } from './ai/AiAnalyticsSection';
+import { AiGatewaysSection } from './ai/AiGatewaysSection';
+import { AiOverviewSection } from './ai/AiOverviewSection';
+import { AiPlaygroundSection } from './ai/AiPlaygroundSection';
+import { AiProvidersSection } from './ai/AiProvidersSection';
+import { AiWorkflowAdvisor } from './ai/AiWorkflowAdvisor';
+import { WorkersAiSection } from './ai/WorkersAiSection';
 import { Button } from './ui/Button';
-import { Card, MetricCard } from './ui/Card';
-import { ConfirmDialog } from './ui/ConfirmDialog';
+import { Card } from './ui/Card';
+import { DocHelpButton } from './ui/DocHelpButton';
 import { EmptyState } from './ui/EmptyState';
 import { FeedbackBanner } from './ui/FeedbackBanner';
-import { Input, Select, Textarea } from './ui/FormControls';
+import { Select } from './ui/FormControls';
 import { PageHeader } from './ui/PageHeader';
 import { Tabs, type TabOption } from './ui/Tabs';
-import { useToast } from './ui/ToastProvider';
 
 interface CloudflareAiViewProps {
   accounts: CloudflareAccount[];
@@ -20,34 +43,17 @@ interface CloudflareAiViewProps {
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
 }
 
-type AiTab = 'models' | 'gateways';
-
-interface WorkersAiModel {
-  id?: string;
-  name: string;
-  description?: string;
-  task?: { name?: string };
-}
-
-interface AiGatewayItem {
-  id: string;
-  created_at?: string;
-  collect_logs?: boolean;
-  cache_ttl?: number;
-}
-
 export function CloudflareAiView({
   accounts,
   userRole,
   userPermissions,
   onOpenDoc,
 }: CloudflareAiViewProps) {
-  const toast = useToast();
   const connectedAccounts = accounts.filter((a) => a.status === 'connected');
   const [selectedAccountId, setSelectedAccountId] = useState(
     connectedAccounts.find((a) => a.isDefault)?.id || connectedAccounts[0]?.id || ''
   );
-  const [activeTab, setActiveTab] = useState<AiTab>('models');
+  const [activeSection, setActiveSection] = useState<CloudflareAiSection>('overview');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,63 +61,107 @@ export function CloudflareAiView({
   const canWrite = userPermissions
     ? userPermissions.includes('resources.write')
     : userRole === 'developer' || userRole === 'org_admin' || userRole === 'super_admin';
-  const isAdmin = userPermissions
-    ? userPermissions.includes('resources.destructive') || userRole === 'org_admin' || userRole === 'super_admin'
-    : userRole === 'org_admin' || userRole === 'super_admin';
+  const canDelete = userPermissions
+    ? userPermissions.includes('resources.destructive')
+    : userRole === 'developer' || userRole === 'org_admin' || userRole === 'super_admin';
 
-  // Workers AI state
+  // Overview state
+  const [overview, setOverview] = useState<CloudflareAiOverviewReport | null>(null);
+
+  // Workers AI catalog state
+  const [modelsAvailable, setModelsAvailable] = useState(true);
+  const [modelsAvailabilityStatus, setModelsAvailabilityStatus] = useState<
+    'available' | 'permission_denied' | 'unavailable'
+  >('available');
+  const [modelsUnavailableReason, setModelsUnavailableReason] = useState<string | null>(null);
+  const [models, setModels] = useState<WorkersAiModelItem[]>([]);
+  const [taskCategories, setTaskCategories] = useState<Array<{ name: string; count: number }>>([]);
   const [modelSearch, setModelSearch] = useState('');
-  const [models, setModels] = useState<WorkersAiModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState('@cf/meta/llama-3.1-8b-instruct');
-  const [inferenceJson, setInferenceJson] = useState(
-    '{\n  "messages": [\n    { "role": "user", "content": "Summarize Cloudflare Workers edge benefits in two sentences." }\n  ]\n}'
-  );
-  const [runningInference, setRunningInference] = useState(false);
-  const [inferenceResult, setInferenceResult] = useState<unknown>(null);
+  const [selectedTask, setSelectedTask] = useState('');
 
-  // AI Gateway state
-  const [gateways, setGateways] = useState<AiGatewayItem[]>([]);
-  const [newGatewayId, setNewGatewayId] = useState('');
-  const [newGatewayCacheTtl, setNewGatewayCacheTtl] = useState('300');
-  const [selectedGatewayId, setSelectedGatewayId] = useState('');
-  const [gatewayLogs, setGatewayLogs] = useState<Array<Record<string, unknown>>>([]);
-  const [confirmDeleteGw, setConfirmDeleteGw] = useState<string | null>(null);
+  // Gateways state
+  const [gateways, setGateways] = useState<ManagedAiGatewayItem[]>([]);
+  const [gatewaysAvailable, setGatewaysAvailable] = useState(true);
+  const [gatewaysError, setGatewaysError] = useState<string | null>(null);
+
+  // Providers & credentials state
+  const [providerCatalog, setProviderCatalog] = useState<AiGatewayProviderMeta[]>([]);
+  const [providerCredentials, setProviderCredentials] = useState<AiProviderCredentialPublic[]>([]);
+
+  // Cross-tab selections
+  const [analyticsGatewayId, setAnalyticsGatewayId] = useState('');
+  const [playgroundInitialModel, setPlaygroundInitialModel] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!selectedAccountId && connectedAccounts.length > 0) {
-      setSelectedAccountId(connectedAccounts.find((a) => a.isDefault)?.id || connectedAccounts[0].id);
+      setSelectedAccountId(
+        connectedAccounts.find((a) => a.isDefault)?.id || connectedAccounts[0].id
+      );
     }
   }, [connectedAccounts, selectedAccountId]);
+
+  const loadOverview = useCallback(async () => {
+    if (!selectedAccountId || !canUseAi) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ overview: CloudflareAiOverviewReport }>(
+        `/api/ai/cloudflare/${selectedAccountId}/overview`
+      );
+      setOverview(res.overview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load AI overview');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedAccountId, canUseAi]);
 
   const loadModels = useCallback(async () => {
     if (!selectedAccountId || !canUseAi) return;
     setLoading(true);
     setError(null);
     try {
-      const qs = modelSearch.trim() ? `?search=${encodeURIComponent(modelSearch.trim())}` : '';
-      const res = await apiFetch<{ models: WorkersAiModel[] }>(
-        `/api/ai/cloudflare/${selectedAccountId}/models${qs}`
-      );
+      const qs = new URLSearchParams();
+      if (modelSearch.trim()) qs.set('search', modelSearch.trim());
+      if (selectedTask.trim()) qs.set('task', selectedTask.trim());
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      const res = await apiFetch<{
+        models: WorkersAiModelItem[];
+        taskCategories?: Array<{ name: string; count: number }>;
+        available?: boolean;
+        status?: 'available' | 'permission_denied' | 'unavailable';
+        reason?: string | null;
+      }>(`/api/ai/cloudflare/${selectedAccountId}/models${suffix}`);
+
       setModels(res.models || []);
-      if (res.models && res.models.length > 0 && !selectedModel) {
-        setSelectedModel(res.models[0].name);
-      }
+      setTaskCategories(res.taskCategories || []);
+      setModelsAvailable(res.available !== false);
+      setModelsAvailabilityStatus(res.status || 'available');
+      setModelsUnavailableReason(res.reason ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load Workers AI model catalog');
     } finally {
       setLoading(false);
     }
-  }, [selectedAccountId, modelSearch, canUseAi, selectedModel]);
+  }, [selectedAccountId, modelSearch, selectedTask, canUseAi]);
 
   const loadGateways = useCallback(async () => {
     if (!selectedAccountId || !canUseAi) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ gateways: AiGatewayItem[] }>(
-        `/api/ai/cloudflare/${selectedAccountId}/gateways`
+      const res = await apiFetch<{
+        managedGateways?: ManagedAiGatewayItem[];
+        cloudflareAvailable?: boolean;
+        cloudflareError?: string | null;
+      }>(`/api/ai/cloudflare/${selectedAccountId}/gateways`);
+      const next = res.managedGateways || [];
+      setGateways(next);
+      setGatewaysAvailable(res.cloudflareAvailable !== false);
+      setGatewaysError(res.cloudflareError ?? null);
+      setAnalyticsGatewayId((prev) =>
+        prev && next.some((g) => g.id === prev) ? prev : next[0]?.id || ''
       );
-      setGateways(res.gateways || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to list AI Gateways');
     } finally {
@@ -119,110 +169,65 @@ export function CloudflareAiView({
     }
   }, [selectedAccountId, canUseAi]);
 
-  useEffect(() => {
-    if (activeTab === 'models') void loadModels();
-    else void loadGateways();
-  }, [activeTab, loadModels, loadGateways]);
-
-  const handleRunInference = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedAccountId || !selectedModel.trim()) return;
-    setRunningInference(true);
+  const loadProviders = useCallback(async () => {
+    if (!selectedAccountId || !canUseAi) return;
+    setLoading(true);
     setError(null);
     try {
-      const inputObj = JSON.parse(inferenceJson) as Record<string, unknown>;
-      const res = await apiFetch<{ model: string; result: unknown }>(
-        `/api/ai/cloudflare/${selectedAccountId}/run`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ model: selectedModel.trim(), input: inputObj }),
-        }
-      );
-      setInferenceResult(res.result);
+      const res = await apiFetch<{
+        providers: AiGatewayProviderMeta[];
+        credentials: AiProviderCredentialPublic[];
+      }>(`/api/ai/cloudflare/${selectedAccountId}/providers`);
+      setProviderCatalog(res.providers || []);
+      setProviderCredentials(res.credentials || []);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Workers AI inference failed';
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setRunningInference(false);
-    }
-  };
-
-  const handleCreateGateway = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedAccountId || !newGatewayId.trim()) return;
-    setLoading(true);
-    try {
-      await apiFetch(`/api/ai/cloudflare/${selectedAccountId}/gateways`, {
-        method: 'POST',
-        body: JSON.stringify({
-          id: newGatewayId.trim(),
-          collectLogs: true,
-          cacheTtl: Number(newGatewayCacheTtl) || 0,
-        }),
-      });
-      setNewGatewayId('');
-      toast.success('Created Cloudflare AI Gateway.');
-      await loadGateways();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create AI Gateway');
+      setError(err instanceof Error ? err.message : 'Failed to load AI provider credentials');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedAccountId, canUseAi]);
 
-  const handleInspectGatewayLogs = async (gatewayId: string) => {
-    if (!selectedAccountId) return;
-    setSelectedGatewayId(gatewayId);
-    try {
-      const res = await apiFetch<{ logs: Array<Record<string, unknown>> }>(
-        `/api/ai/cloudflare/${selectedAccountId}/gateways/${encodeURIComponent(gatewayId)}/logs`
-      );
-      setGatewayLogs(res.logs || []);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load AI Gateway logs');
-      setGatewayLogs([]);
-    }
-  };
-
-  const handleDeleteGateway = async () => {
-    if (!selectedAccountId || !confirmDeleteGw) return;
-    setLoading(true);
-    try {
-      await apiFetch(
-        `/api/ai/cloudflare/${selectedAccountId}/gateways/${encodeURIComponent(confirmDeleteGw)}`,
-        { method: 'DELETE', body: JSON.stringify({ confirm: true }) }
-      );
-      toast.success(`Deleted AI Gateway "${confirmDeleteGw}".`);
-      setConfirmDeleteGw(null);
-      if (selectedGatewayId === confirmDeleteGw) {
-        setSelectedGatewayId('');
-        setGatewayLogs([]);
-      }
+  const refreshActiveSection = useCallback(async () => {
+    if (activeSection === 'overview') await loadOverview();
+    else if (activeSection === 'workers_ai') await loadModels();
+    else if (activeSection === 'gateways') await loadGateways();
+    else if (activeSection === 'providers') {
+      await Promise.all([loadProviders(), loadGateways()]);
+    } else if (activeSection === 'analytics') {
       await loadGateways();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete AI Gateway');
-      setConfirmDeleteGw(null);
-    } finally {
-      setLoading(false);
+    } else if (activeSection === 'playground') {
+      await Promise.all([loadModels(), loadGateways(), loadProviders()]);
     }
-  };
+  }, [activeSection, loadOverview, loadModels, loadGateways, loadProviders]);
 
-  const tabs: Array<TabOption<AiTab>> = [
-    { id: 'models', label: 'Workers AI Catalog & Sandbox', icon: Sparkles, badge: models.length || undefined },
-    { id: 'gateways', label: 'AI Gateways & Logs', icon: Bot, badge: gateways.length || undefined },
+  useEffect(() => {
+    void refreshActiveSection();
+  }, [refreshActiveSection]);
+
+  const tabs: Array<TabOption<CloudflareAiSection>> = [
+    { id: 'overview', label: 'AI Overview', icon: LayoutDashboard },
+    { id: 'workers_ai', label: 'Workers AI', icon: Sparkles, badge: models.length || undefined },
+    { id: 'gateways', label: 'AI Gateways', icon: Bot, badge: gateways.length || undefined },
+    {
+      id: 'providers',
+      label: 'Providers & Credentials',
+      icon: KeyRound,
+      badge: providerCredentials.length || undefined,
+    },
+    { id: 'analytics', label: 'Usage & Analytics', icon: Activity },
+    { id: 'playground', label: 'AI Playground', icon: Play },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Compute & Edge Code"
-        title="Workers AI & AI Gateways"
-        description="Browse Cloudflare Workers AI models, test quota-protected inference, and inspect AI Gateway caches and request logs."
+        title="Cloudflare AI & AI Gateway"
+        description="Discover live Workers AI models, manage Cloudflare AI Gateways, encrypt provider credentials, inspect analytics, and test controlled inference."
         actions={
           <>
             <DocHelpButton
-              label="AI Integration Guide"
+              label="AI Features Guide"
               onClick={onOpenDoc ? () => onOpenDoc('user-guide/ai-features.md') : undefined}
             />
             <Select
@@ -241,8 +246,8 @@ export function CloudflareAiView({
             <Button
               variant="outline"
               size="md"
-              disabled={!selectedAccountId || loading}
-              onClick={() => (activeTab === 'models' ? void loadModels() : void loadGateways())}
+              disabled={!selectedAccountId || loading || !canUseAi}
+              onClick={() => void refreshActiveSection()}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -253,12 +258,13 @@ export function CloudflareAiView({
 
       {error && <FeedbackBanner variant="error" message={error} onDismiss={() => setError(null)} />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <MetricCard variant="neutral" icon={Sparkles} label="Catalog Models Loaded" value={models.length} />
-        <MetricCard variant="neutral" icon={Bot} label="Configured AI Gateways" value={gateways.length} />
-      </div>
-
-      <Tabs variant="segmented" tabs={tabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Cloudflare AI views" />
+      <Tabs
+        variant="segmented"
+        tabs={tabs}
+        activeTab={activeSection}
+        onChange={setActiveSection}
+        ariaLabel="Cloudflare AI sections"
+      />
 
       {connectedAccounts.length === 0 || !canUseAi ? (
         <Card padding="none">
@@ -267,212 +273,95 @@ export function CloudflareAiView({
             title={!canUseAi ? 'AI access restricted for your role' : 'No connected Cloudflare accounts'}
             description={
               !canUseAi
-                ? 'Request ai.use permission from your organization administrator to test Workers AI models and gateways.'
-                : 'Connect a Cloudflare account to browse Workers AI models and manage AI Gateways.'
+                ? 'Request ai.use permission from your organization administrator to manage Workers AI and AI Gateways.'
+                : 'Connect a Cloudflare account to browse Workers AI models, configure AI Gateways, and inspect AI telemetry.'
             }
           />
         </Card>
-      ) : activeTab === 'models' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-          <Card padding="md" className="lg:col-span-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <Input
-                  type="text"
-                  compact
-                  aria-label="Filter Workers AI models"
-                  value={modelSearch}
-                  onChange={(e) => setModelSearch(e.target.value)}
-                  placeholder="Search models (llama, mistral, bge)..."
-                  className="pl-8"
-                />
-              </div>
-              <Button variant="outline" size="sm" onClick={() => void loadModels()} loading={loading}>
-                Search
-              </Button>
-            </div>
-            <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl max-h-96 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
-              {models.length === 0 ? (
-                <div className="p-6 text-center text-zinc-500 dark:text-zinc-400">
-                  {loading ? 'Loading models...' : 'No Workers AI models matched.'}
-                </div>
-              ) : (
-                models.slice(0, 60).map((m) => (
-                  <button
-                    key={m.name}
-                    type="button"
-                    onClick={() => setSelectedModel(m.name)}
-                    className={`w-full text-left px-3 py-2.5 transition-colors border-l-2 ${
-                      selectedModel === m.name
-                        ? 'border-l-orange-600 bg-orange-50/60 dark:bg-orange-500/10'
-                        : 'border-l-transparent hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
-                    }`}
-                  >
-                    <div className="font-mono font-medium text-zinc-950 dark:text-zinc-50 truncate">{m.name}</div>
-                    {m.task?.name && (
-                      <div className="text-[11px] text-orange-600 dark:text-orange-400 mt-0.5">{m.task.name}</div>
-                    )}
-                  </button>
-                ))
-              )}
-            </div>
-          </Card>
-
-          <Card padding="md" className="lg:col-span-7 space-y-4">
-            <div>
-              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                Quota-Protected Inference Sandbox
-              </h2>
-              <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Enforces per-organization daily AI usage quotas and rate limits before calling Cloudflare Workers AI.
-              </p>
-            </div>
-            <form onSubmit={handleRunInference} className="space-y-3">
-              <Input
-                type="text"
-                required
-                mono
-                aria-label="Target Workers AI model"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                placeholder="@cf/meta/llama-3.1-8b-instruct"
-              />
-              <Textarea
-                rows={7}
-                mono
-                required
-                aria-label="Workers AI JSON input"
-                value={inferenceJson}
-                onChange={(e) => setInferenceJson(e.target.value)}
-              />
-              <div className="flex justify-end">
-                <Button type="submit" variant="primary" size="sm" loading={runningInference}>
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Run Inference</span>
-                </Button>
-              </div>
-            </form>
-
-            {inferenceResult !== null && (
-              <div className="border-t border-zinc-200 dark:border-zinc-800 pt-3">
-                <div className="font-medium text-zinc-700 dark:text-zinc-300 mb-1">Response Payload</div>
-                <pre className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
-                  {JSON.stringify(inferenceResult, null, 2)}
-                </pre>
-              </div>
-            )}
-          </Card>
+      ) : activeSection === 'overview' ? (
+        <div className="space-y-5">
+          <AiOverviewSection
+            overview={overview}
+            loading={loading}
+            onRefresh={() => void loadOverview()}
+            onSelectSection={setActiveSection}
+          />
+          <AiWorkflowAdvisor
+            domain="ai_gateway"
+            title="AI Gateway Configuration Advisor"
+            description="Ask ClareOS AI to recommend AI Gateway caching/rate-limiting adjustments. Proposals are deterministically validated and require your confirmation before applying."
+            placeholder="e.g. Recommend cache TTL and rate limits for our production gateway..."
+            accountId={selectedAccountId}
+            gatewayId={gateways[0]?.id}
+            context={{
+              gatewaysCount: gateways.length,
+              workersAiAvailable: overview?.workersAi.available ?? false,
+            }}
+            onExecuted={loadGateways}
+          />
         </div>
+      ) : activeSection === 'workers_ai' ? (
+        <WorkersAiSection
+          accountId={selectedAccountId}
+          available={modelsAvailable}
+          availabilityStatus={modelsAvailabilityStatus}
+          unavailableReason={modelsUnavailableReason}
+          models={models}
+          taskCategories={taskCategories}
+          search={modelSearch}
+          selectedTask={selectedTask}
+          loading={loading}
+          onChangeSearch={setModelSearch}
+          onChangeTask={setSelectedTask}
+          onSearchSubmit={() => void loadModels()}
+          onOpenInPlayground={(modelName) => {
+            setPlaygroundInitialModel(modelName);
+            setActiveSection('playground');
+          }}
+        />
+      ) : activeSection === 'gateways' ? (
+        <AiGatewaysSection
+          accountId={selectedAccountId}
+          gateways={gateways}
+          cloudflareAvailable={gatewaysAvailable}
+          cloudflareError={gatewaysError}
+          canWrite={canWrite}
+          canDelete={canDelete}
+          loading={loading}
+          onRefresh={loadGateways}
+          onSelectForAnalytics={(gwId) => {
+            setAnalyticsGatewayId(gwId);
+            setActiveSection('analytics');
+          }}
+        />
+      ) : activeSection === 'providers' ? (
+        <AiProvidersSection
+          accountId={selectedAccountId}
+          providers={providerCatalog}
+          credentials={providerCredentials}
+          gateways={gateways}
+          canWrite={canWrite}
+          canDelete={canDelete}
+          loading={loading}
+          onRefresh={loadProviders}
+        />
+      ) : activeSection === 'analytics' ? (
+        <AiAnalyticsSection
+          accountId={selectedAccountId}
+          gateways={gateways}
+          selectedGatewayId={analyticsGatewayId}
+          onSelectGatewayId={setAnalyticsGatewayId}
+        />
       ) : (
-        <div className="space-y-6 text-xs">
-          <Card padding="md" className="space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">AI Gateways</h2>
-            {canWrite && (
-              <form onSubmit={handleCreateGateway} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <Input
-                  type="text"
-                  compact
-                  mono
-                  required
-                  aria-label="AI Gateway ID"
-                  value={newGatewayId}
-                  onChange={(e) => setNewGatewayId(e.target.value)}
-                  placeholder="clareos-prod-gateway"
-                  className="sm:col-span-6"
-                />
-                <Input
-                  type="number"
-                  compact
-                  mono
-                  min={0}
-                  aria-label="Gateway cache TTL seconds"
-                  value={newGatewayCacheTtl}
-                  onChange={(e) => setNewGatewayCacheTtl(e.target.value)}
-                  placeholder="Cache TTL sec"
-                  className="sm:col-span-3"
-                />
-                <Button type="submit" variant="primary" size="sm" loading={loading} className="sm:col-span-3">
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Gateway</span>
-                </Button>
-              </form>
-            )}
-
-            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
-                    <th className="py-2.5 px-3 font-medium">Gateway ID</th>
-                    <th className="py-2.5 px-3 font-medium">Log Collection</th>
-                    <th className="py-2.5 px-3 font-medium">Created</th>
-                    <th className="py-2.5 px-3 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
-                  {gateways.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="py-6 text-center text-zinc-500 dark:text-zinc-400">
-                        No AI Gateways configured on this account.
-                      </td>
-                    </tr>
-                  ) : (
-                    gateways.map((gw) => (
-                      <tr key={gw.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
-                        <td className="py-2.5 px-3 font-mono font-medium text-zinc-950 dark:text-zinc-50">{gw.id}</td>
-                        <td className="py-2.5 px-3 font-mono">{gw.collect_logs ? 'Enabled' : 'Disabled'}</td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
-                          {gw.created_at ? formatDateTime(gw.created_at) : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button variant="outline" size="xs" onClick={() => handleInspectGatewayLogs(gw.id)}>
-                              View Logs
-                            </Button>
-                            {isAdmin && (
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                onClick={() => setConfirmDeleteGw(gw.id)}
-                                className="text-red-600 dark:text-red-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
-          {selectedGatewayId && (
-            <Card padding="md" className="space-y-3">
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                Gateway Logs — {selectedGatewayId}
-              </h3>
-              <pre className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] whitespace-pre-wrap break-all max-h-72 overflow-y-auto">
-                {gatewayLogs.length === 0 ? 'No logs recorded for this AI Gateway yet.' : JSON.stringify(gatewayLogs, null, 2)}
-              </pre>
-            </Card>
-          )}
-        </div>
+        <AiPlaygroundSection
+          accountId={selectedAccountId}
+          models={models}
+          gateways={gateways}
+          providers={providerCatalog}
+          credentials={providerCredentials}
+          initialModel={playgroundInitialModel}
+        />
       )}
-
-      <ConfirmDialog
-        open={confirmDeleteGw !== null}
-        onClose={() => !loading && setConfirmDeleteGw(null)}
-        onConfirm={handleDeleteGateway}
-        busy={loading}
-        variant="danger"
-        title="Delete AI Gateway"
-        message="This permanently removes the AI Gateway and stops log collection/caching for endpoints using its URL."
-        detail={confirmDeleteGw || undefined}
-        confirmLabel="Delete Gateway"
-      />
     </div>
   );
 }

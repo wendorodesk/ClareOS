@@ -17,6 +17,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Users,
 } from 'lucide-react';
 
@@ -24,6 +25,7 @@ export type NavTab =
   | 'overview'
   | 'accounts'
   | 'workers'
+  | 'cloudflare_ai'
   | 'resources'
   | 'domains'
   | 'projects'
@@ -67,6 +69,12 @@ export const NAV_SECTIONS: NavSection[] = [
     accentClass: 'text-zinc-400 dark:text-zinc-500',
     items: [
       { id: 'workers', label: 'Workers', icon: Cpu, keywords: 'scripts inventory sync' },
+      {
+        id: 'cloudflare_ai',
+        label: 'AI & AI Gateway',
+        icon: Sparkles,
+        keywords: 'workers ai gateway models inference playground providers analytics',
+      },
       { id: 'projects', label: 'Projects', icon: Code2, keywords: 'ide editor codemirror bindings secrets' },
     ],
   },

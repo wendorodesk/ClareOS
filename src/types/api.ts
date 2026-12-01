@@ -1178,4 +1178,224 @@ export interface TurnstileOrgConfigPublic {
   envSiteKey: string | null;
 }
 
+export type CloudflareAiSection =
+  | 'overview'
+  | 'workers_ai'
+  | 'gateways'
+  | 'providers'
+  | 'analytics'
+  | 'playground';
+
+export interface CloudflareAiOverviewReport {
+  account: {
+    id: string;
+    accountName: string;
+    cfAccountId: string;
+  };
+  workersAi: {
+    available: boolean;
+    status: 'available' | 'permission_denied' | 'unavailable';
+    reason: string | null;
+    checkedAt: string;
+    sampleModelsCount: number;
+    permissionsHint: string | null;
+  };
+  aiGateway: {
+    available: boolean;
+    reason: string | null;
+    gatewayCount: number;
+  };
+  platformAssistant: {
+    geminiConfigured: boolean;
+    orgAiEnabled: boolean;
+    dailyUsage: {
+      requests: number;
+      requestLimit: number;
+      inputChars: number;
+      charLimit: number;
+    };
+  };
+  providers: {
+    configuredCount: number;
+    supportedCount: number;
+  };
+  gatewayProfilesSummary: Record<string, number>;
+}
+
+export interface WorkersAiModelItem {
+  id: string;
+  name: string;
+  description: string;
+  task: { id: string | null; name: string; description: string } | null;
+  tags: string[];
+  properties: Array<{ property_id: string; value: unknown }>;
+}
+
+export interface AiGatewayProfileDesiredConfig {
+  collectLogs: boolean;
+  cacheInvalidateOnUpdate: boolean;
+  cacheTtl: number | null;
+  rateLimitingInterval: number | null;
+  rateLimitingLimit: number | null;
+  rateLimitingTechnique: 'fixed' | 'sliding';
+  authentication?: boolean;
+  retryPolicy?: {
+    maxRetries: number;
+    backoffMs: number;
+  };
+  routingNotes?: string;
+}
+
+export interface ManagedAiGatewayItem {
+  id: string;
+  source: 'cloudflare' | 'clareos_and_cloudflare' | 'clareos_only';
+  syncStatus: 'saved_only' | 'applied' | 'drift' | 'error' | 'cloudflare_only';
+  cloudflare: {
+    id: string;
+    collect_logs: boolean;
+    cache_invalidate_on_update: boolean;
+    cache_ttl: number | null;
+    rate_limiting_interval: number | null;
+    rate_limiting_limit: number | null;
+    rate_limiting_technique: 'fixed' | 'sliding';
+    authentication?: boolean;
+    created_at?: string;
+    modified_at?: string;
+  } | null;
+  savedConfig: AiGatewayProfileDesiredConfig | null;
+  appliedConfig: AiGatewayProfileDesiredConfig | null;
+  lastAppliedAt: string | null;
+  lastVerifiedAt: string | null;
+  lastError: string | null;
+}
+
+export interface AiGatewayProviderMeta {
+  id:
+    | 'workers-ai'
+    | 'openai'
+    | 'anthropic'
+    | 'google-ai-studio'
+    | 'groq'
+    | 'mistral'
+    | 'cohere'
+    | 'perplexity'
+    | 'azure-openai'
+    | 'aws-bedrock'
+    | 'custom';
+  displayName: string;
+  description: string;
+  authMethods: Array<'api_key' | 'cf_account_token' | 'header_token'>;
+  requiresBaseUrl: boolean;
+  supportsDirectVerification: boolean;
+  gatewaySlug: string;
+  docsHint: string;
+}
+
+export interface AiProviderCredentialPublic {
+  id: string;
+  provider: AiGatewayProviderMeta['id'];
+  providerDisplayName: string;
+  label: string;
+  gatewayId: string | null;
+  authMethod: 'api_key' | 'cf_account_token' | 'header_token';
+  baseUrl: string | null;
+  configured: boolean;
+  lastVerifiedAt: string | null;
+  lastVerifyStatus: 'verified' | 'failed' | 'unverified' | 'unsupported';
+  lastVerifyMessage: string | null;
+  supportsDirectVerification: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiGatewayLogEntry {
+  id: string;
+  cached: boolean;
+  created_at: string;
+  duration: number | null;
+  model: string;
+  path: string;
+  provider: string;
+  success: boolean;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost: number | null;
+  status_code: number | null;
+  model_type: string | null;
+  request_type: string | null;
+  error_message?: string | null;
+}
+
+export interface AiGatewayAnalyticsSummary {
+  gatewayId: string;
+  hours: number;
+  sinceIso: string;
+  untilIso: string;
+  logsAvailable: boolean;
+  unavailableReason: string | null;
+  metrics: {
+    requestCount: number;
+    successCount: number;
+    failureCount: number;
+    successRatePercent: number | null;
+    cacheHits: number;
+    cacheMisses: number;
+    cacheHitRatePercent: number | null;
+    avgDurationMs: number | null;
+    p95DurationMs: number | null;
+    totalTokensIn: number | null;
+    totalTokensOut: number | null;
+    tokenMetricsAvailable: boolean;
+    totalCost: number | null;
+    costMetricsAvailable: boolean;
+  };
+  byProvider: Array<{
+    provider: string;
+    requests: number;
+    successCount: number;
+    failureCount: number;
+    cacheHits: number;
+    avgDurationMs: number | null;
+  }>;
+  byModel: Array<{
+    model: string;
+    provider: string;
+    requests: number;
+    successCount: number;
+    failureCount: number;
+    avgDurationMs: number | null;
+  }>;
+  errorCategories: Array<{
+    category: string;
+    count: number;
+  }>;
+  recentLogs: AiGatewayLogEntry[];
+}
+
+export interface AiWorkflowProposalItem {
+  id: string;
+  domain: 'dns' | 'proxy' | 'security' | 'worker' | 'deployment' | 'ai_gateway';
+  title: string;
+  summary: string;
+  actionType:
+    | 'advisory_only'
+    | 'create_dns_record'
+    | 'update_dns_record'
+    | 'create_waf_custom_rule'
+    | 'create_firewall_access_rule'
+    | 'update_ai_gateway';
+  requiredPermission: PermissionKey | null;
+  target: Record<string, unknown>;
+  parameters: Record<string, unknown>;
+  validationStatus: 'valid' | 'invalid';
+  validationErrors: string[];
+  validationWarnings: string[];
+  status: 'proposed' | 'executed' | 'rejected' | 'failed';
+  executedResult: unknown;
+  createdAt: string;
+  confirmedAt: string | null;
+  executedAt: string | null;
+}
+
+
 

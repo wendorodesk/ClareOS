@@ -17,6 +17,7 @@ import type {
   ProxyZoneRoute,
   Role,
 } from '../types/api';
+import { AiWorkflowAdvisor } from './ai/AiWorkflowAdvisor';
 import { DocHelpButton } from './DocsView';
 import { ProxyCreateWizard } from './proxy/ProxyCreateWizard';
 import { ProxyDetailsPanel } from './proxy/ProxyDetailsPanel';
@@ -971,6 +972,19 @@ export function WorkerProxyView({ accounts, userRole, onOpenDoc }: WorkerProxyVi
         }
         confirmLabel={deleteConfirm?.type === 'mapping' ? 'Delete Mapping' : 'Delete Route'}
       />
+
+      {connectedAccounts.length > 0 && (
+        <AiWorkflowAdvisor
+          domain="proxy"
+          title="Worker Proxy AI Advisor"
+          description="Analyze routing health, TLS/header policies, or request DNS/security staging with mandatory backend validation and explicit confirmation."
+          placeholder="e.g., Why is my proxy hostname returning 522 or suggest DNS/WAF hardening for this route"
+          accountId={primaryAccountId || connectedAccounts[0]?.id}
+          zoneId={selectedZoneId || undefined}
+          context={{ mappingCount: mappings.length, routeCount: routes.length }}
+          onExecuted={loadProxyData}
+        />
+      )}
     </div>
   );
 }

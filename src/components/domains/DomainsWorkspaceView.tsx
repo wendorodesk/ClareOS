@@ -37,6 +37,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { TableSkeleton } from '../ui/Skeleton';
 import { Tabs, type TabOption } from '../ui/Tabs';
 import { useToast } from '../ui/ToastProvider';
+import { AiWorkflowAdvisor } from '../ai/AiWorkflowAdvisor';
 import { DnsRecordsManager } from './DnsRecordsManager';
 import { DomainConnectionWizardModal } from './DomainConnectionWizardModal';
 import { DomainMappingsAndHealth } from './DomainMappingsAndHealth';
@@ -641,6 +642,26 @@ export function DomainsWorkspaceView({
                 </>
               ) : null}
             </div>
+          )}
+
+          {selectedKey && (
+            <AiWorkflowAdvisor
+              domain="dns"
+              title="Domain & DNS AI Advisor"
+              description="Troubleshoot DNS resolution, nameservers, or stage validated DNS record proposals with explicit confirmation."
+              placeholder="e.g., Suggest a proxied CNAME record for api.example.com or explain pending nameserver activation"
+              accountId={selectedKey.accountId}
+              zoneId={selectedKey.zoneId}
+              context={{
+                zoneName: details?.zone.name,
+                zoneStatus: details?.zone.status,
+                recordCount: details?.records.length ?? 0,
+              }}
+              onExecuted={async () => {
+                await loadDomainDetails(selectedKey.accountId, selectedKey.zoneId);
+                await loadDomains();
+              }}
+            />
           )}
         </>
       )}

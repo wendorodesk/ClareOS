@@ -25,6 +25,7 @@ import type {
   TurnstileWidgetSummary,
   WafRulesetsResponse,
 } from '../types/api';
+import { AiWorkflowAdvisor } from './ai/AiWorkflowAdvisor';
 import { IpCountryProtectionSection } from './security/IpCountryProtectionSection';
 import { SecurityConfigurationSection } from './security/SecurityConfigurationSection';
 import { SecurityEventsSection } from './security/SecurityEventsSection';
@@ -587,6 +588,19 @@ export function SecurityCenterView({
           posture={posture}
           canManage={canManage}
           onRefresh={loadConfiguration}
+        />
+      )}
+
+      {selectedAccountId && (
+        <AiWorkflowAdvisor
+          domain="security"
+          title="Security & WAF AI Advisor"
+          description="Ask AI to diagnose WAF or IP access issues and stage validated rule proposals requiring your explicit confirmation."
+          placeholder="e.g., Suggest a safe WAF rule to block abusive POST requests to /wp-login.php or analyze IP access policy"
+          accountId={selectedAccountId}
+          zoneId={selectedZoneId || undefined}
+          context={{ activeSection, zoneCount: zones.length }}
+          onExecuted={refreshActiveSection}
         />
       )}
     </div>
