@@ -24,6 +24,7 @@ export const REQUIRED_MIGRATIONS = [
   '0020_phase2b_security_center.sql',
   '0021_phase2c_ai_and_gateway.sql',
   '0022_phase2d_wrangler_and_provisioning.sql',
+  '0023_phase2e_sites_apps_onboarding.sql',
 ] as const;
 
 const bootstrapPromises = new WeakMap<object, Promise<void>>();
@@ -1238,6 +1239,49 @@ const MIGRATION_0022_TABLES: string[] = [
     WHERE idempotency_key IS NOT NULL`,
 ];
 
+const MIGRATION_0023_TABLES: string[] = [
+  `CREATE TABLE IF NOT EXISTS application_onboarding_states (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES worker_projects(id) ON DELETE CASCADE,
+    app_name TEXT,
+    status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed', 'paused')) DEFAULT 'in_progress',
+    current_step INTEGER NOT NULL DEFAULT 1,
+    skipped_steps_json TEXT NOT NULL DEFAULT '[]',
+    step_data_json TEXT NOT NULL DEFAULT '{}',
+    last_error TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_app_onboarding_org
+    ON application_onboarding_states(organization_id, updated_at DESC)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_app_onboarding_proj
+    ON application_onboarding_states(organization_id, project_id)
+    WHERE project_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS application_health_checks (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    target_url TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('custom_domain', 'workers_dev', 'proxy', 'route', 'manual')),
+    check_status TEXT NOT NULL CHECK (check_status IN ('succeeded', 'failed', 'unavailable')),
+    http_status INTEGER,
+    response_time_ms INTEGER,
+    ssl_status TEXT,
+    dns_status TEXT,
+    route_status TEXT,
+    error_message TEXT,
+    diagnostics_json TEXT NOT NULL DEFAULT '{}',
+    checked_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    checked_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_app_health_checks_org_proj
+    ON application_health_checks(organization_id, project_id, checked_at DESC)`,
+];
+
 async function ensureMigrationTrackingMetadata(db: D1DatabaseLike): Promise<void> {
   await db
     .prepare(
@@ -1743,6 +1787,10 @@ async function performBootstrap(
       await ensureColumnExists(db, 'deployment_provisioning_runs', 'verification_json', "verification_json TEXT NOT NULL DEFAULT '{}'");
       await ensureColumnExists(db, 'deployment_provisioning_runs', 'selection_overrides_json', "selection_overrides_json TEXT NOT NULL DEFAULT '{}'");
       await runStatements(db, MIGRATION_0022_TABLES);
+    });
+
+    await executeMigrationStep('0023_phase2e_sites_apps_onboarding.sql', MIGRATION_0023_TABLES, async () => {
+      await runStatements(db, MIGRATION_0023_TABLES);
     });
   } finally {
     await releaseMigrationLock(db, holderId);
