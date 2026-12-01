@@ -35,9 +35,14 @@ Under **Data & Domains → Resources (D1/R2/KV)**, ClareOS connects directly to 
 - **Create KV Namespace**: Title (`2–64` chars).
 - **Read/Write Entries**: Keys (`1–512` chars), values up to `1 MB`, optional `expirationTtl` (minimum `60` seconds per Cloudflare KV requirements). Lists return up to `100` keys per page with prefix filter.
 
-### Queues, Durable Objects & Domains
+### Queues, Durable Objects & Domains Workspace
 - **Queues**: Create (`2–63` chars, `[a-z0-9-]+`) or delete Queues, or bind them as producer bindings to Worker projects.
-- **Durable Objects & Custom Domains / Zone Routes**: Inspect existing Durable Object namespaces, Worker Custom Domains, and Zone Worker Routes (`GET /api/resources/:accountId/zones/:zoneId/routes`).
+- **Durable Objects**: Inspect existing Durable Object namespaces.
+- **Domains & DNS Management (`Data & Domains → Domains & DNS`)**:
+  - **Multi-Account Zone Discovery & Activation**: List zones across connected Cloudflare accounts (`GET /api/domains`), add a Cloudflare DNS zone (`POST /api/domains` — domains remain registered at your external registrar), inspect nameservers and SSL certificate status (`GET /api/domains/:accountId/zones/:zoneId`), and trigger activation verification (`POST /api/domains/:accountId/zones/:zoneId/verify`).
+  - **DNS Records**: Full CRUD for `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `SRV`, and `CAA` records (`/api/dns/:accountId/zones/:zoneId/records`), Automatic (`1`) or numeric TTL, Cloudflare Proxy toggle restricted to `A`/`AAAA`/`CNAME`, CNAME/duplicate conflict checks (`409`), destructive confirmation (`confirm: true`), and BIND zone export/import.
+  - **Safe Domain Connection Wizard**: Plan (`/api/domains/wizard/plan`) and apply (`/api/domains/wizard/apply`) connections to a ClareOS application (`custom_domain`, path-based `worker_route`, or `cname_workers_dev`), an SSRF-checked external origin, or DNS management only — with explicit conflict review and zero placeholder IPs (`192.0.2.1` / `100::`).
+  - **Website Destinations & Domain Health Diagnostics**: Attach custom domains or Worker Routes (`/api/domains/mappings`), safely clean up removed mappings (`DELETE /api/domains/mappings/:mappingId`), and run multi-stage diagnostics (`POST /api/domains/:accountId/zones/:zoneId/diagnostics`) distinguishing DNS configuration, Cloudflare routing, origin reachability, and public HTTPS availability without masking unavailable checks as healthy.
 
 ---
 

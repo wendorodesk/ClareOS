@@ -233,7 +233,7 @@ export function DomainsWorkspaceView({
     { id: 'dns', label: 'DNS Records', icon: Globe, badge: details?.records.length ?? 0 },
     {
       id: 'apps_health',
-      label: 'App Mappings & Health',
+      label: 'Website Destination & Domain Health',
       icon: Activity,
       badge: (details?.mappings.length ?? 0) + (details?.customDomains.length ?? 0),
     },
@@ -263,7 +263,7 @@ export function DomainsWorkspaceView({
                 </Button>
                 <Button variant="primary" size="sm" onClick={() => setWizardOpen(true)}>
                   <Wand2 className="w-3.5 h-3.5" />
-                  <span>Connect Domain Wizard</span>
+                  <span>Connect Domain</span>
                 </Button>
               </>
             )}
@@ -447,7 +447,7 @@ export function DomainsWorkspaceView({
                       {canWrite && (
                         <Button variant="secondary" size="sm" onClick={() => setWizardOpen(true)}>
                           <Wand2 className="w-3.5 h-3.5" />
-                          <span>Configure Destination</span>
+                          <span>Website Destination</span>
                         </Button>
                       )}
                     </div>
@@ -544,7 +544,7 @@ export function DomainsWorkspaceView({
                         </SectionCard>
 
                         <SectionCard
-                          title="SSL / TLS Certificate Status"
+                          title="SSL Certificate"
                           description="Edge encryption status reported by Cloudflare."
                           icon={Lock}
                         >

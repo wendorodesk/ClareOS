@@ -167,7 +167,10 @@ dnsRoutes.post('/api/dns/:accountId/zones/:zoneId/records', authMiddleware(), re
     const validated = validateDnsRecordInput(recordInput as DnsRecordInput);
     const { account, zone } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
 
-    const existing = await listDnsRecords(c.env, account.token, zoneId).catch(() => []);
+    const existing = await listDnsRecords(c.env, account.token, zoneId).catch((err) => {
+      if (err instanceof CloudflareApiException && err.status === 404) return [];
+      throw err;
+    });
     const conflicts = detectDnsRecordConflicts(existing, validated, zone.name || undefined);
     if (conflicts.length > 0 && !allowConflict) {
       return c.json(
@@ -211,7 +214,10 @@ dnsRoutes.put('/api/dns/:accountId/zones/:zoneId/records/:recordId', authMiddlew
     const validated = validateDnsRecordInput(recordInput as DnsRecordInput);
     const { account, zone } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
 
-    const existing = await listDnsRecords(c.env, account.token, zoneId).catch(() => []);
+    const existing = await listDnsRecords(c.env, account.token, zoneId).catch((err) => {
+      if (err instanceof CloudflareApiException && err.status === 404) return [];
+      throw err;
+    });
     const conflicts = detectDnsRecordConflicts(existing, validated, zone.name || undefined, recordId);
     if (conflicts.length > 0 && !allowConflict) {
       return c.json(

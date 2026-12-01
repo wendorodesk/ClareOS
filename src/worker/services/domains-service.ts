@@ -141,7 +141,7 @@ export interface DomainConnectionPlanInput {
   projectId?: string;
   targetAccountId?: string;
   targetScriptName?: string;
-  connectionMode?: 'custom_domain' | 'cname_workers_dev';
+  connectionMode?: 'custom_domain' | 'cname_workers_dev' | 'worker_route';
   routePattern?: string;
   originType?: 'A' | 'AAAA' | 'CNAME';
   originTarget?: string;
@@ -175,7 +175,7 @@ export interface DomainConnectionPlan {
     targetAccountId: string | null;
     targetScriptName: string | null;
     workersDevHost: string | null;
-    connectionMode: 'custom_domain' | 'cname_workers_dev' | null;
+    connectionMode: 'custom_domain' | 'cname_workers_dev' | 'worker_route' | null;
     originType: 'A' | 'AAAA' | 'CNAME' | null;
     originTarget: string | null;
     proxied: boolean;
@@ -757,6 +757,51 @@ function normalizeWizardHostname(rawHostname: string, zoneName: string): string 
   return `${clean}.${cleanZone}`;
 }
 
+function normalizeOptionalRoutePattern(
+  rawPattern: string | undefined,
+  fqdn: string
+): { pattern: string; hasSpecificPath: boolean } {
+  const trimmed = (rawPattern || '').trim();
+  if (!trimmed || trimmed === '/*' || trimmed === '/') {
+    return { pattern: `${fqdn}/*`, hasSpecificPath: false };
+  }
+  if (/[\s\r\n\0?#]/.test(trimmed) || trimmed.includes('://')) {
+    throw new CloudflareApiException(
+      'Route pattern must be a path like "/api/*" or host/path without scheme, spaces, or query parameters.',
+      400
+    );
+  }
+  if (trimmed.startsWith('/')) {
+    return {
+      pattern: `${fqdn}${trimmed}`,
+      hasSpecificPath: trimmed !== '/*',
+    };
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === fqdn) {
+    return { pattern: `${fqdn}/*`, hasSpecificPath: false };
+  }
+  if (lower.startsWith(`${fqdn}/`)) {
+    const pathPart = trimmed.slice(fqdn.length);
+    return {
+      pattern: `${fqdn}${pathPart}`,
+      hasSpecificPath: pathPart !== '/*',
+    };
+  }
+  const firstSlash = trimmed.indexOf('/');
+  const prefixHost = firstSlash === -1 ? trimmed : trimmed.slice(0, firstSlash);
+  if (prefixHost.includes('.')) {
+    throw new CloudflareApiException(
+      `Route pattern "${trimmed}" must match hostname "${fqdn}".`,
+      400
+    );
+  }
+  return {
+    pattern: `${fqdn}/${trimmed}`,
+    hasSpecificPath: true,
+  };
+}
+
 async function assertExternalOriginSafe(
   env: WorkerEnv,
   originType: 'A' | 'AAAA' | 'CNAME',
@@ -868,6 +913,7 @@ export async function planDomainConnection(
     );
   }
 
+  const normalizedRoute = normalizeOptionalRoutePattern(input.routePattern, fqdn);
   let destinationSummary = 'DNS Management Only';
   const targetDetails: DomainConnectionPlan['targetDetails'] = {
     projectId: null,
@@ -879,7 +925,7 @@ export async function planDomainConnection(
     originTarget: null,
     proxied: Boolean(input.proxied ?? input.destinationType !== 'dns_only'),
     ttl,
-    routePattern: input.routePattern?.trim() || `${fqdn}/*`,
+    routePattern: normalizedRoute.pattern,
   };
 
   // Existing mapping check in D1
@@ -908,6 +954,8 @@ export async function planDomainConnection(
     });
   }
 
+  let workerRouteCrossAccountBlocked = false;
+
   if (input.destinationType === 'clareos_app') {
     const appTarget = await resolveClareosAppTarget(env, organizationId, account, {
       projectId: input.projectId,
@@ -916,8 +964,20 @@ export async function planDomainConnection(
     });
 
     const sameAccount = appTarget.targetAccount.id === account.id;
-    const chosenMode =
-      input.connectionMode || (sameAccount ? 'custom_domain' : 'cname_workers_dev');
+    if (normalizedRoute.hasSpecificPath && input.connectionMode && input.connectionMode !== 'worker_route') {
+      throw new CloudflareApiException(
+        `Path routing ("${normalizedRoute.pattern}") requires Worker Route mode ("worker_route"). Whole-host modes apply to the entire hostname.`,
+        400
+      );
+    }
+
+    const chosenMode: 'custom_domain' | 'cname_workers_dev' | 'worker_route' =
+      input.connectionMode ||
+      (normalizedRoute.hasSpecificPath
+        ? 'worker_route'
+        : sameAccount
+          ? 'custom_domain'
+          : 'cname_workers_dev');
 
     targetDetails.projectId = appTarget.projectId;
     targetDetails.targetAccountId = appTarget.targetAccount.id;
@@ -926,7 +986,10 @@ export async function planDomainConnection(
     targetDetails.connectionMode = chosenMode;
     targetDetails.proxied = input.proxied ?? true;
 
-    destinationSummary = `ClareOS App (${appTarget.scriptName})`;
+    destinationSummary =
+      chosenMode === 'worker_route'
+        ? `ClareOS App (${appTarget.scriptName} @ ${normalizedRoute.pattern})`
+        : `ClareOS App (${appTarget.scriptName})`;
 
     if (chosenMode === 'custom_domain') {
       if (!sameAccount) {
@@ -971,6 +1034,63 @@ export async function planDomainConnection(
         summary: `Attach Cloudflare Workers Custom Domain "${fqdn}" directly to Worker "${appTarget.scriptName}" (Cloudflare manages certificate & edge DNS automatically — no placeholder IP).`,
         target: appTarget.scriptName,
       });
+    } else if (chosenMode === 'worker_route') {
+      if (!sameAccount) {
+        workerRouteCrossAccountBlocked = true;
+        warnings.push(
+          `Cloudflare Worker Routes require the Worker script and DNS zone to belong to the same Cloudflare account. Select a Worker in "${account.accountName}", or use CNAME to workers.dev.`
+        );
+      }
+
+      const existingRoute = zoneRoutes.find(
+        (r) => r.pattern.toLowerCase() === normalizedRoute.pattern.toLowerCase()
+      );
+      if (existingRoute) {
+        conflicts.push({
+          kind: 'mapping_exists',
+          message: `Cloudflare Worker Route "${existingRoute.pattern}" already exists (script: ${existingRoute.script || 'none'}).`,
+          existingRecordId: existingRoute.id,
+          existingType: 'WORKER_ROUTE',
+          existingName: existingRoute.pattern,
+          existingContent: existingRoute.script || '',
+          resolutions: ['cancel', 'use_different_hostname', 'replace_explicit'],
+        });
+      }
+
+      const sameHostDns = existingRecords.filter(
+        (r) => normalizeRecordFqdn(r.name, zoneName) === fqdn && ['A', 'AAAA', 'CNAME'].includes(r.type.toUpperCase())
+      );
+      if (sameHostDns.length === 0) {
+        if (appTarget.workersDevHost) {
+          proposedChanges.push({
+            step: stepSeq++,
+            action: 'create_dns_record',
+            summary: `Create proxied CNAME record "${fqdn}" -> "${appTarget.workersDevHost}" so Cloudflare edge can intercept Worker Route traffic.`,
+            record: {
+              type: 'CNAME',
+              name: fqdn,
+              content: appTarget.workersDevHost,
+              proxied: true,
+              ttl,
+            },
+          });
+        } else {
+          warnings.push(
+            `No proxied DNS record exists for "${fqdn}" yet. Worker Routes only execute on proxied hostnames — add an A, AAAA, or CNAME DNS record with Cloudflare Proxy enabled.`
+          );
+        }
+      } else if (!sameHostDns.some((r) => Boolean(r.proxied))) {
+        warnings.push(
+          `Existing DNS record(s) for "${fqdn}" have Cloudflare Proxy disabled. Enable Cloudflare Proxy (orange cloud) on the DNS record so "${normalizedRoute.pattern}" can intercept requests.`
+        );
+      }
+
+      proposedChanges.push({
+        step: stepSeq++,
+        action: 'create_worker_route',
+        summary: `Create Cloudflare Worker Route "${normalizedRoute.pattern}" -> Worker "${appTarget.scriptName}".`,
+        target: normalizedRoute.pattern,
+      });
     } else {
       if (!appTarget.workersDevHost) {
         warnings.push(
@@ -1011,14 +1131,20 @@ export async function planDomainConnection(
       }
     }
 
-    if (existingDbMappings.results.length > 0) {
+    const dbRoutePatternToCheck = chosenMode === 'worker_route' ? normalizedRoute.pattern : '';
+    const conflictingDbMapping = existingDbMappings.results.find((m) =>
+      chosenMode === 'worker_route'
+        ? (m.route_pattern || '').toLowerCase() === dbRoutePatternToCheck.toLowerCase()
+        : !m.route_pattern
+    );
+    if (conflictingDbMapping) {
       conflicts.push({
         kind: 'mapping_exists',
-        message: `Hostname "${fqdn}" already has a ClareOS domain mapping (${existingDbMappings.results[0].destination_type}).`,
-        existingRecordId: existingDbMappings.results[0].id,
+        message: `Hostname "${fqdn}"${dbRoutePatternToCheck ? ` (${dbRoutePatternToCheck})` : ''} already has a ClareOS domain mapping (${conflictingDbMapping.destination_type}).`,
+        existingRecordId: conflictingDbMapping.id,
         existingType: 'MAPPING',
-        existingName: fqdn,
-        existingContent: existingDbMappings.results[0].target_script_name || existingDbMappings.results[0].dns_record_content || '',
+        existingName: dbRoutePatternToCheck || fqdn,
+        existingContent: conflictingDbMapping.target_script_name || conflictingDbMapping.dns_record_content || '',
         resolutions: ['cancel', 'use_different_hostname', 'replace_explicit'],
       });
     }
@@ -1026,7 +1152,7 @@ export async function planDomainConnection(
     proposedChanges.push({
       step: stepSeq++,
       action: 'save_mapping',
-      summary: `Save ClareOS application domain mapping "${fqdn}" -> "${appTarget.scriptName}" for readiness tracking & health diagnostics.`,
+      summary: `Save ClareOS application domain mapping "${chosenMode === 'worker_route' ? normalizedRoute.pattern : fqdn}" -> "${appTarget.scriptName}" for readiness tracking & health diagnostics.`,
       target: appTarget.scriptName,
     });
   } else if (input.destinationType === 'external_origin') {
@@ -1160,6 +1286,7 @@ export async function planDomainConnection(
 
   const canApply =
     proposedChanges.length > 0 &&
+    !workerRouteCrossAccountBlocked &&
     !(input.destinationType === 'clareos_app' && targetDetails.connectionMode === 'cname_workers_dev' && !targetDetails.workersDevHost);
 
   return {
@@ -1213,11 +1340,15 @@ export async function applyDomainConnection(
   }
 
   if (plan.conflicts.length > 0) {
+    const hasNonReplaceable = plan.conflicts.some(
+      (c) => !c.resolutions.includes('replace_explicit')
+    );
     const replaceSet = new Set(input.replaceExistingRecordIds || []);
     const allConflictIds = plan.conflicts
       .map((c) => c.existingRecordId)
       .filter((id): id is string => Boolean(id));
     const explicitlyResolved =
+      !hasNonReplaceable &&
       Boolean(input.allowOverwrite) &&
       (allConflictIds.length === 0 || allConflictIds.every((id) => replaceSet.has(id)));
 
@@ -1225,8 +1356,9 @@ export async function applyDomainConnection(
       return {
         applied: false as const,
         statusCode: 409,
-        conflictError:
-          'Conflicting DNS records or domain mappings already exist. Review the conflicts and choose a different hostname or explicitly confirm replacement.',
+        conflictError: hasNonReplaceable
+          ? 'This hostname has an active Worker Proxy or non-replaceable mapping conflict. Remove the conflicting proxy rule or choose a different hostname.'
+          : 'Conflicting DNS records or domain mappings already exist. Review the conflicts and choose a different hostname or explicitly confirm replacement.',
         plan,
       };
     }
@@ -1269,6 +1401,10 @@ export async function applyDomainConnection(
       }
       if (conflict.existingType === 'CUSTOM_DOMAIN') {
         await cf.deleteCustomDomain(account.token, account.cfAccountId, conflict.existingRecordId).catch(() => undefined);
+      } else if (conflict.existingType === 'WORKER_ROUTE') {
+        await cf.deleteWorkerRoute(account.token, zoneId, conflict.existingRecordId).catch((err) => {
+          if (!(err instanceof CloudflareApiException && err.status === 404)) throw err;
+        });
       } else if (conflict.existingType === 'MAPPING') {
         await env.DB.prepare(`DELETE FROM domain_mappings WHERE id = ? AND organization_id = ?`)
           .bind(conflict.existingRecordId, organizationId)
@@ -1281,6 +1417,7 @@ export async function applyDomainConnection(
 
   let createdDnsRecord: Record<string, unknown> | null = null;
   let attachedCustomDomain: Record<string, unknown> | null = null;
+  let createdWorkerRoute: { id: string; pattern: string; script?: string } | null = null;
 
   if (plan.destinationType === 'clareos_app') {
     if (plan.targetDetails.connectionMode === 'custom_domain') {
@@ -1290,6 +1427,23 @@ export async function applyDomainConnection(
         service: plan.targetDetails.targetScriptName || '',
         environment: 'production',
       });
+    } else if (plan.targetDetails.connectionMode === 'worker_route') {
+      const needsDnsRecord = plan.proposedChanges.some((chg) => chg.action === 'create_dns_record');
+      if (needsDnsRecord && plan.targetDetails.workersDevHost) {
+        createdDnsRecord = await createDnsRecord(env, account.token, zoneId, {
+          type: 'CNAME',
+          name: plan.hostname,
+          content: plan.targetDetails.workersDevHost,
+          proxied: true,
+          ttl: plan.targetDetails.ttl,
+        });
+      }
+      createdWorkerRoute = await cf.createWorkerRoute(
+        account.token,
+        zoneId,
+        plan.targetDetails.routePattern,
+        plan.targetDetails.targetScriptName || ''
+      );
     } else if (plan.targetDetails.workersDevHost) {
       createdDnsRecord = await createDnsRecord(env, account.token, zoneId, {
         type: 'CNAME',
@@ -1318,6 +1472,8 @@ export async function applyDomainConnection(
 
   const nowIso = new Date().toISOString();
   const mappingId = generateUuid();
+  const persistedRoutePattern =
+    plan.targetDetails.connectionMode === 'worker_route' ? plan.targetDetails.routePattern : '';
   const expectedDns = createdDnsRecord
     ? [
         {
@@ -1339,15 +1495,16 @@ export async function applyDomainConnection(
       `INSERT INTO domain_mappings (
         id, organization_id, cloudflare_account_id, cf_zone_id, zone_name, hostname, route_pattern,
         destination_type, project_id, target_account_id, target_script_name, cf_custom_domain_id,
-        dns_record_id, dns_record_type, dns_record_content, proxied, expected_dns_json,
+        cf_route_id, dns_record_id, dns_record_type, dns_record_content, proxied, expected_dns_json,
         status, created_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(organization_id, hostname, route_pattern) DO UPDATE SET
         destination_type = excluded.destination_type,
         project_id = excluded.project_id,
         target_account_id = excluded.target_account_id,
         target_script_name = excluded.target_script_name,
         cf_custom_domain_id = excluded.cf_custom_domain_id,
+        cf_route_id = excluded.cf_route_id,
         dns_record_id = excluded.dns_record_id,
         dns_record_type = excluded.dns_record_type,
         dns_record_content = excluded.dns_record_content,
@@ -1363,12 +1520,13 @@ export async function applyDomainConnection(
         zoneId,
         zoneName,
         plan.hostname,
-        '',
+        persistedRoutePattern,
         plan.destinationType,
         plan.targetDetails.projectId,
         plan.targetDetails.targetAccountId,
         plan.targetDetails.targetScriptName,
         attachedCustomDomain ? String((attachedCustomDomain as { id?: unknown }).id || '') : null,
+        createdWorkerRoute?.id || null,
         createdDnsRecord ? String((createdDnsRecord as { id?: unknown }).id || '') : null,
         createdDnsRecord ? String((createdDnsRecord as { type?: unknown }).type || '') : null,
         createdDnsRecord ? String((createdDnsRecord as { content?: unknown }).content || '') : null,
@@ -1421,6 +1579,7 @@ export async function applyDomainConnection(
     createdZone,
     createdDnsRecord,
     attachedCustomDomain,
+    createdWorkerRoute,
     verification,
   };
 }
@@ -1461,7 +1620,7 @@ export async function createAppDomainMapping(
     projectId?: string;
     targetAccountId?: string;
     targetScriptName?: string;
-    connectionMode?: 'custom_domain' | 'cname_workers_dev';
+    connectionMode?: 'custom_domain' | 'cname_workers_dev' | 'worker_route';
     proxied?: boolean;
     confirm: boolean;
     allowOverwrite?: boolean;
@@ -1629,16 +1788,20 @@ export async function runDomainHealthDiagnostics(
   const checks: DomainDiagnosticCheck[] = [];
 
   // 1. Zone Status
-  const zoneActive = String(zone.status || '').toLowerCase() === 'active' && !zone.paused;
+  const normalizedZoneStatus = String(zone.status || '').toLowerCase();
+  const zoneActive = normalizedZoneStatus === 'active' && !zone.paused;
+  const zoneErrorState = ['moved', 'deactivated', 'deleted'].includes(normalizedZoneStatus);
   checks.push({
     key: 'zone',
     label: 'Cloudflare Zone Status',
-    status: zoneActive ? 'healthy' : zone.paused ? 'warning' : 'warning',
+    status: zoneActive ? 'healthy' : zoneErrorState ? 'error' : 'warning',
     summary: zone.paused
       ? `Zone "${zone.name}" is paused in Cloudflare.`
       : zoneActive
         ? `Zone "${zone.name}" is active on Cloudflare.`
-        : `Zone "${zone.name}" is "${zone.status || 'pending'}" — waiting for registrar nameservers.`,
+        : zoneErrorState
+          ? `Zone "${zone.name}" is "${zone.status}" — Cloudflare is no longer routing this domain.`
+          : `Zone "${zone.name}" is "${zone.status || 'pending'}" — waiting for registrar nameservers.`,
     details: {
       zoneStatus: zone.status,
       paused: Boolean(zone.paused),
@@ -1783,16 +1946,48 @@ export async function runDomainHealthDiagnostics(
   });
 
   // 5. Cloudflare Route / Custom Domain Routing
-  const [customDomains, workerRoutes] = await Promise.all([
-    cf.listCustomDomains(account.token, account.cfAccountId).catch(() => []),
-    cf.listWorkerRoutes(account.token, zoneId).catch(() => []),
+  let customDomains: Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string }> = [];
+  let workerRoutes: Array<{ id: string; pattern: string; script?: string }> = [];
+  let customDomainsError: string | null = null;
+  let workerRoutesError: string | null = null;
+  await Promise.all([
+    cf.listCustomDomains(account.token, account.cfAccountId).then((res) => {
+      customDomains = res;
+    }).catch((err) => {
+      customDomainsError = redactSecrets(err instanceof Error ? err.message : 'Custom domains API unavailable');
+    }),
+    cf.listWorkerRoutes(account.token, zoneId).then((res) => {
+      workerRoutes = res;
+    }).catch((err) => {
+      workerRoutesError = redactSecrets(err instanceof Error ? err.message : 'Worker routes API unavailable');
+    }),
   ]);
+
   const matchedCd = customDomains.find((cd) => normalizeDnsHostname(cd.hostname) === targetHostname);
-  const matchedRoute = workerRoutes.find((r) => r.pattern.toLowerCase().startsWith(`${targetHostname}/`));
+  const matchedRoute = workerRoutes.find(
+    (r) =>
+      (mappingRow?.cf_route_id && r.id === mappingRow.cf_route_id) ||
+      (mappingRow?.route_pattern && r.pattern.toLowerCase() === mappingRow.route_pattern.toLowerCase()) ||
+      r.pattern.toLowerCase().startsWith(`${targetHostname}/`)
+  );
 
   let routeActive = false;
-  if (matchedCd || matchedRoute || (proxyMappingRow && proxyMappingRow.status === 'active')) {
+  let routingCheckState: DiagnosticCheckState = 'unavailable';
+  if (proxyMappingRow && proxyMappingRow.health_status === 'unhealthy') {
+    routingCheckState = 'error';
+    checks.push({
+      key: 'routing',
+      label: 'Cloudflare Proxy & App Route',
+      status: 'error',
+      summary: `ClareOS Proxy route "${proxyMappingRow.route_pattern}" is reporting unhealthy status.`,
+      details: {
+        proxyStatus: proxyMappingRow.status,
+        proxyHealthStatus: proxyMappingRow.health_status,
+      },
+    });
+  } else if (matchedCd || matchedRoute || (proxyMappingRow && proxyMappingRow.status === 'active')) {
     routeActive = true;
+    routingCheckState = 'healthy';
     checks.push({
       key: 'routing',
       label: 'Cloudflare Proxy & App Route',
@@ -1807,21 +2002,31 @@ export async function runDomainHealthDiagnostics(
         workerRoute: matchedRoute || null,
       },
     });
-  } else if (mappingRow?.destination_type === 'clareos_app') {
+  } else if (customDomainsError && workerRoutesError && mappingRow?.destination_type === 'clareos_app') {
+    routingCheckState = 'unavailable';
     checks.push({
       key: 'routing',
       label: 'Cloudflare Proxy & App Route',
-      status: mappingRow.dns_record_type === 'CNAME' ? 'warning' : 'error',
+      status: 'unavailable',
+      summary: 'Cloudflare routing inspection is unavailable for current API token permissions.',
+    });
+  } else if (mappingRow?.destination_type === 'clareos_app') {
+    routingCheckState = mappingRow.dns_record_type === 'CNAME' ? 'warning' : 'error';
+    checks.push({
+      key: 'routing',
+      label: 'Cloudflare Proxy & App Route',
+      status: routingCheckState,
       summary:
         mappingRow.dns_record_type === 'CNAME'
           ? `Domain uses CNAME to workers.dev; verify custom domain or Worker route in Cloudflare if needed.`
           : `Expected ClareOS app route/custom domain for "${targetHostname}" was not found in Cloudflare.`,
     });
   } else {
+    routingCheckState = cfRecords.some((r) => r.proxied) ? 'healthy' : 'warning';
     checks.push({
       key: 'routing',
       label: 'Cloudflare Proxy & App Route',
-      status: cfRecords.some((r) => r.proxied) ? 'healthy' : 'warning',
+      status: routingCheckState,
       summary: cfRecords.some((r) => r.proxied)
         ? 'Hostname is proxied through Cloudflare edge.'
         : 'Hostname is configured as DNS-only (Cloudflare orange-cloud proxy is off).',
@@ -1950,11 +2155,13 @@ export async function runDomainHealthDiagnostics(
             ? 'unavailable'
             : 'missing',
     cloudflareRouteActive:
-      mappingRow?.destination_type === 'clareos_app' || matchedCd || matchedRoute || proxyMappingRow
-        ? routeActive && zoneActive
-          ? 'ready'
-          : 'pending'
-        : 'not_applicable',
+      routingCheckState === 'unavailable'
+        ? 'unavailable'
+        : mappingRow?.destination_type === 'clareos_app' || matchedCd || matchedRoute || proxyMappingRow
+          ? routeActive && zoneActive
+            ? 'ready'
+            : 'pending'
+          : 'not_applicable',
     originReachable:
       originStatus === 'healthy'
         ? 'ready'

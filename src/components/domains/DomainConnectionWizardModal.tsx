@@ -4,16 +4,21 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Globe,
   Layers,
+  Plus,
   Server,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import type {
   CloudflareAccount,
   DomainConnectionPlan,
   DomainDiagnosticsReport,
+  DomainDnsRecordType,
   DomainOverviewItem,
   WorkerProject,
 } from '../../types/api';
@@ -23,6 +28,27 @@ import { FeedbackBanner } from '../ui/FeedbackBanner';
 import { FormField, Input, Select, Switch } from '../ui/FormControls';
 import { ModalDialog } from '../ui/ModalDialog';
 import { useToast } from '../ui/ToastProvider';
+
+const WIZARD_DNS_TYPES: DomainDnsRecordType[] = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA'];
+const WIZARD_PROXYABLE_TYPES = new Set<DomainDnsRecordType>(['A', 'AAAA', 'CNAME']);
+const WIZARD_TTL_OPTIONS = [
+  { value: 1, label: 'Automatic' },
+  { value: 60, label: '1 minute (60s)' },
+  { value: 300, label: '5 minutes (300s)' },
+  { value: 1800, label: '30 minutes (1800s)' },
+  { value: 3600, label: '1 hour (3600s)' },
+  { value: 86400, label: '1 day (86400s)' },
+];
+
+interface WizardDnsDraft {
+  id: string;
+  type: DomainDnsRecordType;
+  name: string;
+  content: string;
+  ttl: number;
+  proxied: boolean;
+  priority: string;
+}
 
 interface DomainConnectionWizardModalProps {
   open: boolean;
@@ -58,9 +84,15 @@ export function DomainConnectionWizardModal({
   const [destinationType, setDestinationType] = useState<'clareos_app' | 'external_origin' | 'dns_only'>('clareos_app');
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
   const [manualScriptName, setManualScriptName] = useState('');
+  const [connectionMode, setConnectionMode] = useState<'auto' | 'custom_domain' | 'worker_route' | 'cname_workers_dev'>('auto');
+  const [routePattern, setRoutePattern] = useState('');
+  const [showAdvancedApp, setShowAdvancedApp] = useState(false);
+
   const [originType, setOriginType] = useState<'A' | 'AAAA' | 'CNAME'>('A');
   const [originTarget, setOriginTarget] = useState('');
   const [proxied, setProxied] = useState(true);
+  const [ttl, setTtl] = useState<number>(1);
+  const [dnsOnlyRecords, setDnsOnlyRecords] = useState<WizardDnsDraft[]>([]);
 
   const [planning, setPlanning] = useState(false);
   const [plan, setPlan] = useState<DomainConnectionPlan | null>(null);
@@ -91,7 +123,18 @@ export function DomainConnectionWizardModal({
       setZoneMode('new');
       setZoneId('');
     }
+    setNewDomainName('');
     setHostname('@');
+    setSelectedProjectId(projects[0]?.id || '');
+    setManualScriptName('');
+    setConnectionMode('auto');
+    setRoutePattern('');
+    setShowAdvancedApp(false);
+    setOriginType('A');
+    setOriginTarget('');
+    setProxied(true);
+    setTtl(1);
+    setDnsOnlyRecords([]);
     setPlan(null);
     setConfirmed(false);
     setAllowOverwrite(false);
@@ -100,6 +143,21 @@ export function DomainConnectionWizardModal({
   }, [open, initialAccountId, initialZoneId]);
 
   const accountZones = domains.filter((d) => d.accountId === accountId);
+
+  const addDnsOnlyRecord = () => {
+    setDnsOnlyRecords((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${prev.length}`,
+        type: 'TXT',
+        name: hostname.trim() || '@',
+        content: '',
+        ttl: 1,
+        proxied: false,
+        priority: '10',
+      },
+    ]);
+  };
 
   const buildWizardPayload = () => ({
     accountId,
@@ -110,15 +168,30 @@ export function DomainConnectionWizardModal({
       ? {
           projectId: selectedProjectId || undefined,
           targetScriptName: !selectedProjectId ? manualScriptName.trim() || undefined : undefined,
+          connectionMode: connectionMode === 'auto' ? undefined : connectionMode,
+          routePattern: routePattern.trim() || undefined,
           proxied,
+          ttl,
         }
       : destinationType === 'external_origin'
         ? {
             originType,
             originTarget: originTarget.trim(),
             proxied,
+            ttl,
           }
-        : {}),
+        : {
+            dnsRecords: dnsOnlyRecords
+              .filter((r) => r.content.trim().length > 0)
+              .map((r) => ({
+                type: r.type,
+                name: r.name.trim() || hostname.trim() || '@',
+                content: r.content.trim(),
+                ttl: Number(r.ttl) || 1,
+                proxied: WIZARD_PROXYABLE_TYPES.has(r.type) ? r.proxied : false,
+                ...(r.type === 'MX' || r.type === 'SRV' ? { priority: Number(r.priority) || 10 } : {}),
+              })),
+          }),
   });
 
   const handleReviewPlan = async () => {
@@ -181,11 +254,17 @@ export function DomainConnectionWizardModal({
     }
   };
 
+  const canOverwritePlanConflicts = Boolean(
+    plan &&
+      plan.conflicts.length > 0 &&
+      plan.conflicts.every((c) => c.resolutions.includes('replace_explicit'))
+  );
+
   return (
     <ModalDialog
       open={open}
       onClose={() => !applying && onClose()}
-      title="Connect a Domain"
+      title="Connect Domain"
       subtitle={`Step ${step} of 6 — Guided Cloudflare domain & website setup`}
       maxWidthClass="max-w-2xl"
     >
@@ -294,7 +373,7 @@ export function DomainConnectionWizardModal({
               <FormField
                 label="Root Domain Name"
                 required
-                hint="ClareOS creates a Cloudflare DNS zone; you keep ownership and billing at your domain registrar."
+                hint="ClareOS creates a Cloudflare DNS zone; you keep domain registration and billing at your domain registrar."
               >
                 <Input
                   mono
@@ -385,7 +464,7 @@ export function DomainConnectionWizardModal({
                 <Globe className="w-4 h-4 text-zinc-600 dark:text-zinc-300 mb-1.5" />
                 <p className="font-semibold text-zinc-950 dark:text-zinc-50">DNS Management Only</p>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Just manage DNS records without routing traffic yet.
+                  Manage DNS records without routing an app yet.
                 </p>
               </button>
             </div>
@@ -420,16 +499,69 @@ export function DomainConnectionWizardModal({
                 <Switch
                   checked={proxied}
                   onChange={setProxied}
-                  label="Proxy through Cloudflare"
+                  label="Cloudflare Proxy & SSL Certificate"
                   description="Recommended so Cloudflare manages edge TLS, caching, and custom domain routing."
                 />
+
+                <div className="pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedApp((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-zinc-50"
+                  >
+                    {showAdvancedApp ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    <span>Advanced routing options (optional path route & mode)</span>
+                  </button>
+                  {showAdvancedApp && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                      <FormField label="Routing Mode">
+                        <Select
+                          value={connectionMode}
+                          onChange={(e) =>
+                            setConnectionMode(
+                              e.target.value as 'auto' | 'custom_domain' | 'worker_route' | 'cname_workers_dev'
+                            )
+                          }
+                        >
+                          <option value="auto">Auto (Recommended)</option>
+                          <option value="custom_domain">Custom Domain</option>
+                          <option value="worker_route">Worker Route</option>
+                          <option value="cname_workers_dev">CNAME workers.dev</option>
+                        </Select>
+                      </FormField>
+                      <FormField label="Optional Path Pattern" hint='e.g. "/api/*"'>
+                        <Input
+                          mono
+                          value={routePattern}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setRoutePattern(val);
+                            if (val.trim() && val.trim() !== '/*' && connectionMode === 'custom_domain') {
+                              setConnectionMode('worker_route');
+                            }
+                          }}
+                          placeholder="/api/*"
+                        />
+                      </FormField>
+                      <FormField label="DNS TTL">
+                        <Select value={String(ttl)} onChange={(e) => setTtl(Number(e.target.value))}>
+                          {WIZARD_TTL_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </FormField>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
             {destinationType === 'external_origin' && (
               <div className="space-y-3 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <FormField label="Destination Record Type" required>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <FormField label="Record Type" required>
                     <Select
                       value={originType}
                       onChange={(e) => setOriginType(e.target.value as 'A' | 'AAAA' | 'CNAME')}
@@ -443,7 +575,7 @@ export function DomainConnectionWizardModal({
                     className="sm:col-span-2"
                     label="Public Origin Destination"
                     required
-                    hint="Private IPs, localhost, metadata IPs, and placeholder IPs like 192.0.2.1 are blocked."
+                    hint="Private IPs, localhost, and placeholder IPs like 192.0.2.1 are blocked."
                   >
                     <Input
                       mono
@@ -458,13 +590,182 @@ export function DomainConnectionWizardModal({
                       }
                     />
                   </FormField>
+                  <FormField label="TTL">
+                    <Select value={String(ttl)} onChange={(e) => setTtl(Number(e.target.value))}>
+                      {WIZARD_TTL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
                 </div>
+                {((originType === 'A' && originTarget.trim() === '192.0.2.1') ||
+                  (originType === 'AAAA' && originTarget.trim().toLowerCase() === '100::')) && (
+                  <FeedbackBanner
+                    variant="warning"
+                    message="Placeholder IPs (192.0.2.1 / 100::) are rejected. Enter your real public server IP or select ClareOS Application."
+                  />
+                )}
                 <Switch
                   checked={proxied}
                   onChange={setProxied}
-                  label="Proxy traffic through Cloudflare"
+                  label="Cloudflare Proxy & SSL Certificate"
                   description="Routes visitors via Cloudflare CDN & SSL before reaching your origin."
                 />
+              </div>
+            )}
+
+            {destinationType === 'dns_only' && (
+              <div className="space-y-3 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100">Initial DNS Records (Optional)</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Add starter records now, or leave empty to manage DNS Records later.
+                    </p>
+                  </div>
+                  <Button type="button" variant="outline" size="xs" onClick={addDnsOnlyRecord}>
+                    <Plus className="w-3 h-3" />
+                    <span>Add Record</span>
+                  </Button>
+                </div>
+
+                {dnsOnlyRecords.map((rec, idx) => {
+                  const proxyAllowed = WIZARD_PROXYABLE_TYPES.has(rec.type);
+                  return (
+                    <div
+                      key={rec.id}
+                      className="p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2"
+                    >
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                        <FormField label="Type">
+                          <Select
+                            compact
+                            value={rec.type}
+                            onChange={(e) => {
+                              const nextType = e.target.value as DomainDnsRecordType;
+                              setDnsOnlyRecords((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        type: nextType,
+                                        proxied: WIZARD_PROXYABLE_TYPES.has(nextType) ? item.proxied : false,
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                          >
+                            {WIZARD_DNS_TYPES.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </Select>
+                        </FormField>
+                        <FormField label="Name">
+                          <Input
+                            compact
+                            mono
+                            value={rec.name}
+                            onChange={(e) =>
+                              setDnsOnlyRecords((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                              )
+                            }
+                            placeholder="@ or www"
+                          />
+                        </FormField>
+                        <FormField label="Content / Target" className="col-span-2">
+                          <Input
+                            compact
+                            mono
+                            value={rec.content}
+                            onChange={(e) =>
+                              setDnsOnlyRecords((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, content: e.target.value } : item))
+                              )
+                            }
+                            placeholder={
+                              rec.type === 'A'
+                                ? '93.184.216.34'
+                                : rec.type === 'TXT'
+                                  ? 'v=spf1 -all'
+                                  : 'target.example.com'
+                            }
+                          />
+                        </FormField>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Select
+                            compact
+                            aria-label="Record TTL"
+                            value={String(rec.ttl)}
+                            onChange={(e) =>
+                              setDnsOnlyRecords((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, ttl: Number(e.target.value) } : item))
+                              )
+                            }
+                          >
+                            {WIZARD_TTL_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </Select>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="text-rose-600 dark:text-rose-400"
+                            aria-label="Remove initial DNS record"
+                            onClick={() =>
+                              setDnsOnlyRecords((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {rec.type === 'MX' || rec.type === 'SRV' ? (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                            <span>Priority:</span>
+                            <Input
+                              compact
+                              type="number"
+                              min={0}
+                              max={65535}
+                              value={rec.priority}
+                              onChange={(e) =>
+                                setDnsOnlyRecords((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, priority: e.target.value } : item))
+                                )
+                              }
+                              className="w-20"
+                            />
+                          </label>
+                        ) : (
+                          <span />
+                        )}
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                          <input
+                            type="checkbox"
+                            disabled={!proxyAllowed}
+                            checked={proxyAllowed ? rec.proxied : false}
+                            onChange={(e) =>
+                              setDnsOnlyRecords((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, proxied: e.target.checked } : item))
+                              )
+                            }
+                          />
+                          <span>{proxyAllowed ? 'Cloudflare Proxy' : `${rec.type} is DNS-only`}</span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -492,13 +793,27 @@ export function DomainConnectionWizardModal({
                 <span className="font-mono font-semibold text-zinc-950 dark:text-zinc-50">{plan.hostname}</span>
                 <span className="text-zinc-500 dark:text-zinc-400">{plan.destinationSummary}</span>
               </div>
-              <ul className="space-y-1.5 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
+              <ul className="space-y-2 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
                 {plan.proposedChanges.map((chg) => (
-                  <li key={chg.step} className="flex items-start gap-2 text-zinc-700 dark:text-zinc-300">
-                    <span className="font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400 shrink-0">
-                      {chg.step}.
-                    </span>
-                    <span>{chg.summary}</span>
+                  <li key={chg.step} className="space-y-1 text-zinc-700 dark:text-zinc-300">
+                    <div className="flex items-start gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400 shrink-0">
+                        {chg.step}.
+                      </span>
+                      <span>{chg.summary}</span>
+                    </div>
+                    {chg.record && (
+                      <div className="ml-5 inline-flex flex-wrap items-center gap-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1 font-mono text-[11px]">
+                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">{chg.record.type}</span>
+                        <span>{chg.record.name}</span>
+                        <span className="text-zinc-400">-&gt;</span>
+                        <span>{chg.record.content}</span>
+                        <span className="text-zinc-400">·</span>
+                        <span>{chg.record.proxied ? 'Cloudflare Proxy' : 'DNS Only'}</span>
+                        <span className="text-zinc-400">·</span>
+                        <span>TTL {chg.record.ttl === 1 ? 'Auto' : `${chg.record.ttl}s`}</span>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -523,17 +838,23 @@ export function DomainConnectionWizardModal({
                     <li key={idx}>{c.message}</li>
                   ))}
                 </ul>
-                <label className="flex items-start gap-2 pt-2 border-t border-amber-200/80 dark:border-amber-900 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowOverwrite}
-                    onChange={(e) => setAllowOverwrite(e.target.checked)}
-                    className="mt-0.5 rounded border-amber-400"
-                  />
-                  <span className="text-[11px] text-amber-900 dark:text-amber-200 font-medium">
-                    Explicitly replace these conflicting DNS records/mappings (ClareOS will never silently overwrite without your confirmation).
-                  </span>
-                </label>
+                {canOverwritePlanConflicts ? (
+                  <label className="flex items-start gap-2 pt-2 border-t border-amber-200/80 dark:border-amber-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowOverwrite}
+                      onChange={(e) => setAllowOverwrite(e.target.checked)}
+                      className="mt-0.5 rounded border-amber-400"
+                    />
+                    <span className="text-[11px] text-amber-900 dark:text-amber-200 font-medium">
+                      Explicitly replace these conflicting DNS records/mappings (ClareOS will never silently overwrite without your confirmation).
+                    </span>
+                  </label>
+                ) : (
+                  <p className="pt-2 border-t border-amber-200/80 dark:border-amber-900 text-[11px] text-amber-900 dark:text-amber-200 font-medium">
+                    At least one active conflict (such as a Worker Proxy rule) cannot be overwritten automatically. Go back and select a different hostname or remove the existing proxy mapping first.
+                  </p>
+                )}
               </div>
             )}
 
@@ -545,7 +866,7 @@ export function DomainConnectionWizardModal({
               <Button
                 variant="primary"
                 size="sm"
-                disabled={!plan.canApply || (plan.conflicts.length > 0 && !allowOverwrite)}
+                disabled={!plan.canApply || (plan.conflicts.length > 0 && (!canOverwritePlanConflicts || !allowOverwrite))}
                 onClick={() => setStep(5)}
               >
                 <span>Proceed to Confirmation</span>
@@ -614,7 +935,7 @@ export function DomainConnectionWizardModal({
                       <p className="font-medium text-zinc-900 dark:text-zinc-100">{chk.label}</p>
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{chk.summary}</p>
                     </div>
-                    <StatusIndicator status={chk.status} compact />
+                    <StatusIndicator status={chk.status === 'unavailable' ? 'Unavailable' : chk.status} compact />
                   </div>
                 ))}
               </div>

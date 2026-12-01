@@ -14,6 +14,10 @@ describe('Phase 2A — DNS & Domain Management', () => {
     failAccountB?: boolean;
     denySslScope?: boolean;
     offlineDiagnostics?: boolean;
+    simulateDnsApiStatus?: number;
+    simulateUpstreamHttpsStatus?: number;
+    simulateDohMismatch?: boolean;
+    workersSubdomain?: string;
   }) {
     const cfAcctA = 'aa'.repeat(16);
     const cfAcctB = 'bb'.repeat(16);
@@ -110,6 +114,7 @@ describe('Phase 2A — DNS & Domain Management', () => {
       ['zone-b1', []],
     ]);
 
+    let routeSeq = 1;
     let recSeq = 1;
     let zoneSeq = 1;
     let cdSeq = 1;
@@ -154,7 +159,14 @@ describe('Phase 2A — DNS & Domain Management', () => {
           return new Response(
             JSON.stringify({
               Status: 0,
-              Answer: [{ name, type: 1, data: '93.184.216.34', TTL: 300 }],
+              Answer: [
+                {
+                  name,
+                  type: 1,
+                  data: options?.simulateDohMismatch ? '198.51.100.77' : '93.184.216.34',
+                  TTL: 300,
+                },
+              ],
             }),
             { status: 200 }
           );
@@ -167,7 +179,7 @@ describe('Phase 2A — DNS & Domain Management', () => {
         if (options?.offlineDiagnostics) {
           throw new Error('ECONNREFUSED offline probe');
         }
-        return new Response('', { status: 200 });
+        return new Response('', { status: options?.simulateUpstreamHttpsStatus ?? 200 });
       }
 
       if (url.includes('/user/tokens/verify')) {
@@ -255,6 +267,13 @@ describe('Phase 2A — DNS & Domain Management', () => {
           status: 200,
         });
       }
+      const impMatch = url.match(/\/zones\/([^/]+)\/dns_records\/import$/);
+      if (impMatch && method === 'POST') {
+        return new Response(
+          JSON.stringify({ success: true, errors: [], result: { recs_added: 2, total_records_parsed: 2 } }),
+          { status: 200 }
+        );
+      }
 
       // DNS CRUD
       const recItemMatch = url.match(/\/zones\/([^/]+)\/dns_records\/([^/?]+)$/);
@@ -290,6 +309,18 @@ describe('Phase 2A — DNS & Domain Management', () => {
 
       const recListMatch = url.match(/\/zones\/([^/]+)\/dns_records(\?.*)?$/);
       if (recListMatch) {
+        if (options?.simulateDnsApiStatus && options.simulateDnsApiStatus >= 400) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errors: [{ code: options.simulateDnsApiStatus, message: `Simulated DNS API error ${options.simulateDnsApiStatus}` }],
+            }),
+            {
+              status: options.simulateDnsApiStatus,
+              headers: options.simulateDnsApiStatus === 429 ? { 'retry-after': '30' } : {},
+            }
+          );
+        }
         const zId = recListMatch[1];
         const recs = recordsByZone.get(zId) || [];
         if (method === 'POST') {
@@ -366,10 +397,37 @@ describe('Phase 2A — DNS & Domain Management', () => {
         return new Response(JSON.stringify({ success: true, errors: [], result: list }));
       }
 
+      // Workers Subdomain
+      if (url.match(/\/accounts\/[^/]+\/workers\/subdomain$/)) {
+        return new Response(
+          JSON.stringify({ success: true, errors: [], result: { subdomain: options?.workersSubdomain || 'clareos-edge' } }),
+          { status: 200 }
+        );
+      }
+
       // Zone Worker Routes
+      const routeItemMatch = url.match(/\/zones\/([^/]+)\/workers\/routes\/([^/]+)$/);
+      if (routeItemMatch && method === 'DELETE') {
+        const [, zId, routeId] = routeItemMatch;
+        const list = zoneRoutes.get(zId) || [];
+        zoneRoutes.set(
+          zId,
+          list.filter((r) => r.id !== routeId)
+        );
+        return new Response(JSON.stringify({ success: true, errors: [], result: { id: routeId } }), { status: 200 });
+      }
       const routesMatch = url.match(/\/zones\/([^/]+)\/workers\/routes$/);
       if (routesMatch) {
-        return new Response(JSON.stringify({ success: true, errors: [], result: zoneRoutes.get(routesMatch[1]) || [] }));
+        const zId = routesMatch[1];
+        const list = zoneRoutes.get(zId) || [];
+        if (method === 'POST') {
+          const body = JSON.parse(String(init?.body || '{}')) as { pattern: string; script: string };
+          const created = { id: `route-${routeSeq++}`, pattern: body.pattern, script: body.script };
+          list.push(created);
+          zoneRoutes.set(zId, list);
+          return new Response(JSON.stringify({ success: true, errors: [], result: created }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ success: true, errors: [], result: list }));
       }
 
       // Single zone GET
@@ -393,6 +451,7 @@ describe('Phase 2A — DNS & Domain Management', () => {
       zones,
       recordsByZone,
       customDomains,
+      zoneRoutes,
       getActivationChecks: () => activationChecksTriggered,
       mockFetch,
     };
@@ -980,5 +1039,441 @@ describe('Phase 2A — DNS & Domain Management', () => {
     const actions = auditRows.results.map((r) => r.action);
     expect(actions).toContain('domain.wizard.applied');
     expect(actions).toContain('domain.mapping.deleted');
+  });
+
+  it('supports path-based Worker Route domain mappings, multi-path routing on same host, conflict replacement, and clean route teardown', async () => {
+    const harness = createDomainCloudflareHarness();
+    const ctx = createTestEnv(harness.mockFetch);
+    cleanups.push(ctx.cleanup);
+
+    const reg = await registerTestUser(ctx.app, ctx.env, { email: 'routes@example.com' });
+    const acctA = await seedAccount(ctx, reg, harness.cfAcctA, 'Alpha Account');
+    const authHeaders = {
+      Cookie: `wm_session=${reg.sessionToken}`,
+      'X-CSRF-Token': reg.csrfToken,
+      'Content-Type': 'application/json',
+    };
+
+    // Map /api/* on existing proxied host api.alpha.example.com
+    const apiRouteRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/mappings', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          routePattern: '/api/*',
+          connectionMode: 'worker_route',
+          targetScriptName: 'api-worker',
+          confirm: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(apiRouteRes.status).toBe(201);
+    const apiMapped = (await apiRouteRes.json()) as {
+      mappingId: string;
+      createdWorkerRoute: { id: string; pattern: string; script: string };
+    };
+    expect(apiMapped.createdWorkerRoute.pattern).toBe('api.alpha.example.com/api/*');
+    expect(apiMapped.createdWorkerRoute.script).toBe('api-worker');
+
+    // Second distinct path /v2/* on the SAME hostname succeeds
+    const v2RouteRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/mappings', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          routePattern: '/v2/*',
+          targetScriptName: 'v2-worker',
+          confirm: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(v2RouteRes.status).toBe(201);
+    expect(harness.zoneRoutes.get('zone-a1')?.length).toBe(2);
+
+    // Duplicate same path /api/* returns 409 without overwriting
+    const dupPathRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/mappings', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          routePattern: '/api/*',
+          connectionMode: 'worker_route',
+          targetScriptName: 'replacement-worker',
+          confirm: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(dupPathRes.status).toBe(409);
+
+    // Passing path-specific pattern with custom_domain must reject with 400
+    const badModeRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/mappings', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          routePattern: '/admin/*',
+          connectionMode: 'custom_domain',
+          targetScriptName: 'api-worker',
+          confirm: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(badModeRes.status).toBe(400);
+
+    // Clean teardown removes Cloudflare Worker Route
+    const delRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/domains/mappings/${apiMapped.mappingId}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+        body: JSON.stringify({ confirm: true }),
+      }),
+      ctx.env
+    );
+    expect(delRes.status).toBe(200);
+    const delJson = (await delRes.json()) as { routeDeleted: boolean };
+    expect(delJson.routeDeleted).toBe(true);
+    expect(harness.zoneRoutes.get('zone-a1')?.length).toBe(1);
+  });
+
+  it('supports explicit conflict replacement, cross-account CNAME mapping, Worker Proxy collision blocking, and DNS filtering/BIND import', async () => {
+    const harness = createDomainCloudflareHarness({ workersSubdomain: 'edge-team' });
+    const ctx = createTestEnv(harness.mockFetch);
+    cleanups.push(ctx.cleanup);
+
+    const reg = await registerTestUser(ctx.app, ctx.env, { email: 'overwrite@example.com' });
+    const acctA = await seedAccount(ctx, reg, harness.cfAcctA, 'Alpha Account');
+    const acctB = await seedAccount(ctx, reg, harness.cfAcctB, 'Beta Account');
+    const authHeaders = {
+      Cookie: `wm_session=${reg.sessionToken}`,
+      'X-CSRF-Token': reg.csrfToken,
+      'Content-Type': 'application/json',
+    };
+
+    // PUT DNS record conflict (updating A record on docs.alpha.example.com where CNAME exists -> 409)
+    const putConflictRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/dns/${acctA}/zones/zone-a1/records/rec-existing-a`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          type: 'A',
+          name: 'docs.alpha.example.com',
+          content: '93.184.216.34',
+          proxied: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(putConflictRes.status).toBe(409);
+
+    // DNS query filtering by type and name + BIND import
+    const filterRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/dns/${acctA}/zones/zone-a1/records?type=CNAME&name=docs.alpha.example.com`, {
+        headers: { Cookie: `wm_session=${reg.sessionToken}` },
+      }),
+      ctx.env
+    );
+    expect(filterRes.status).toBe(200);
+    const filterJson = (await filterRes.json()) as { records: Array<{ id: string; type: string }> };
+    expect(filterJson.records).toHaveLength(1);
+    expect(filterJson.records[0].id).toBe('rec-existing-cname');
+
+    const bindImportRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/dns/${acctA}/zones/zone-a1/import`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ bindContent: '@ 300 IN TXT "v=spf1 -all"', proxied: false }),
+      }),
+      ctx.env
+    );
+    expect(bindImportRes.status).toBe(200);
+
+    // Partial replaceExistingRecordIds on conflicting wizard apply must reject with 409
+    const partialReplace = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/wizard/apply', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          destinationType: 'external_origin',
+          originType: 'A',
+          originTarget: '151.101.1.69',
+          proxied: true,
+          confirm: true,
+          allowOverwrite: true,
+          replaceExistingRecordIds: ['wrong-id'],
+        }),
+      }),
+      ctx.env
+    );
+    expect(partialReplace.status).toBe(409);
+
+    // Explicit replacement with matching conflict ID succeeds and removes old record
+    const explicitReplace = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/wizard/apply', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'api.alpha.example.com',
+          destinationType: 'external_origin',
+          originType: 'A',
+          originTarget: '151.101.1.69',
+          proxied: true,
+          confirm: true,
+          allowOverwrite: true,
+          replaceExistingRecordIds: ['rec-existing-a'],
+        }),
+      }),
+      ctx.env
+    );
+    expect(explicitReplace.status).toBe(201);
+    const alphaRecs = harness.recordsByZone.get('zone-a1') || [];
+    expect(alphaRecs.some((r) => r.id === 'rec-existing-a')).toBe(false);
+    expect(alphaRecs.some((r) => r.content === '151.101.1.69')).toBe(true);
+
+    // Cross-account ClareOS App mapping auto-selects cname_workers_dev
+    const crossAcctRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/wizard/apply', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'bridge.alpha.example.com',
+          destinationType: 'clareos_app',
+          targetAccountId: acctB,
+          targetScriptName: 'beta-worker',
+          confirm: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(crossAcctRes.status).toBe(201);
+    const crossData = (await crossAcctRes.json()) as {
+      createdDnsRecord: { type: string; content: string; proxied: boolean };
+    };
+    expect(crossData.createdDnsRecord.type).toBe('CNAME');
+    expect(crossData.createdDnsRecord.content).toBe('beta-worker.edge-team.workers.dev');
+
+    // Existing Worker Proxy mapping blocks domain mapping even when allowOverwrite=true
+    const nowIso = new Date().toISOString();
+    await ctx.env.DB.prepare(
+      `INSERT INTO worker_proxy_mappings (
+        id, organization_id, primary_cloudflare_account_id, primary_zone_id, primary_zone_name,
+        proxy_worker_script_name, public_hostname, route_pattern,
+        secondary_cloudflare_account_id, secondary_worker_script_name,
+        upstream_worker_url, status, health_status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        'proxy-conflict-1',
+        reg.user.organizationId,
+        acctA,
+        'zone-a1',
+        'alpha.example.com',
+        'primary-proxy',
+        'proxied.alpha.example.com',
+        'proxied.alpha.example.com/*',
+        acctB,
+        'secondary-app',
+        'https://secondary-app.edge-team.workers.dev',
+        'active',
+        'unhealthy',
+        nowIso,
+        nowIso
+      )
+      .run();
+
+    const proxyCollision = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains/mappings', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountId: acctA,
+          zoneId: 'zone-a1',
+          hostname: 'proxied.alpha.example.com',
+          targetScriptName: 'other-worker',
+          confirm: true,
+          allowOverwrite: true,
+          replaceExistingRecordIds: ['proxy-conflict-1'],
+        }),
+      }),
+      ctx.env
+    );
+    expect(proxyCollision.status).toBe(409);
+
+    // Diagnostics surfaces unhealthy Worker Proxy status
+    const proxyDiagRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/domains/${acctA}/zones/zone-a1/diagnostics`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ hostname: 'proxied.alpha.example.com' }),
+      }),
+      ctx.env
+    );
+    expect(proxyDiagRes.status).toBe(200);
+    const proxyDiag = (await proxyDiagRes.json()) as {
+      diagnostics: { checks: Array<{ key: string; status: string }> };
+    };
+    expect(proxyDiag.diagnostics.checks.find((c) => c.key === 'routing')?.status).toBe('error');
+  });
+
+  it('propagates Cloudflare 401/403/429/502 errors without secret leakage and validates online/warning/unhealthy diagnostics', async () => {
+    // 1. Upstream Cloudflare 429 rate-limit during DNS POST must propagate (not swallowed by conflict lookup)
+    const rateLimitHarness = createDomainCloudflareHarness({ simulateDnsApiStatus: 429 });
+    const rlCtx = createTestEnv(rateLimitHarness.mockFetch);
+    cleanups.push(rlCtx.cleanup);
+    const rlReg = await registerTestUser(rlCtx.app, rlCtx.env, { email: 'ratelimit@example.com' });
+    const rlAcct = await seedAccount(rlCtx, rlReg, rateLimitHarness.cfAcctA, 'Rate Limit Account');
+
+    const rlRes = await rlCtx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/dns/${rlAcct}/zones/zone-a1/records`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${rlReg.sessionToken}`,
+          'X-CSRF-Token': rlReg.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ type: 'TXT', name: 'rl.alpha.example.com', content: 'test' }),
+      }),
+      rlCtx.env
+    );
+    expect(rlRes.status).toBe(429);
+
+    // 2. Upstream Cloudflare 401 unauthorized token must propagate without leaking API token
+    const unauthHarness = createDomainCloudflareHarness({ simulateDnsApiStatus: 401 });
+    const unauthCtx = createTestEnv(unauthHarness.mockFetch);
+    cleanups.push(unauthCtx.cleanup);
+    const unauthReg = await registerTestUser(unauthCtx.app, unauthCtx.env, { email: 'unauth@example.com' });
+    const secretToken = 'cfat_secret_token_never_leak_99999999';
+    const unauthAcct = await seedAccount(unauthCtx, unauthReg, unauthHarness.cfAcctA, 'Unauth Account', secretToken);
+
+    const unauthRes = await unauthCtx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/dns/${unauthAcct}/zones/zone-a1/records`, {
+        method: 'GET',
+        headers: { Cookie: `wm_session=${unauthReg.sessionToken}` },
+      }),
+      unauthCtx.env
+    );
+    expect(unauthRes.status).toBe(401);
+    const unauthBody = await unauthRes.text();
+    expect(unauthBody).not.toContain(secretToken);
+
+    // 3. Online healthy diagnostics vs HTTPS 502 warning vs operator RBAC & cross-org checks
+    const healthyHarness = createDomainCloudflareHarness({ simulateUpstreamHttpsStatus: 200 });
+    const hCtx = createTestEnv(healthyHarness.mockFetch);
+    cleanups.push(hCtx.cleanup);
+    const hReg = await registerTestUser(hCtx.app, hCtx.env, { email: 'healthy@example.com' });
+    const hAcct = await seedAccount(hCtx, hReg, healthyHarness.cfAcctA, 'Healthy Account');
+
+    const healthyDiagRes = await hCtx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/domains/${hAcct}/zones/zone-a1/diagnostics`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${hReg.sessionToken}`,
+          'X-CSRF-Token': hReg.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hostname: 'api.alpha.example.com' }),
+      }),
+      hCtx.env
+    );
+    expect(healthyDiagRes.status).toBe(200);
+    const healthyDiag = (await healthyDiagRes.json()) as {
+      diagnostics: {
+        overallStatus: string;
+        readiness: { dnsConfigured: string; publicHttpsAvailable: string };
+        checks: Array<{ key: string; status: string }>;
+      };
+    };
+    expect(healthyDiag.diagnostics.overallStatus).toBe('healthy');
+    expect(healthyDiag.diagnostics.readiness.dnsConfigured).toBe('ready');
+    expect(healthyDiag.diagnostics.readiness.publicHttpsAvailable).toBe('ready');
+    expect(healthyDiag.diagnostics.checks.find((c) => c.key === 'ssl')?.status).toBe('healthy');
+
+    // Out-of-zone diagnostic hostname rejected
+    const badHostDiag = await hCtx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/domains/${hAcct}/zones/zone-a1/diagnostics`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${hReg.sessionToken}`,
+          'X-CSRF-Token': hReg.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hostname: '127.0.0.1' }),
+      }),
+      hCtx.env
+    );
+    expect(badHostDiag.status).toBe(400);
+
+    // Operator RBAC role cannot mutate zones/mappings (only viewer/operator lack resources.write)
+    const opUser = await registerTestUser(hCtx.app, hCtx.env, { email: 'operator@example.com' });
+    await hCtx.env.DB.prepare(`UPDATE users SET email_verified = 1 WHERE id = ?`).bind(opUser.user.id).run();
+    await hCtx.env.DB.prepare(
+      `UPDATE organization_members SET organization_id = ?, role = 'operator' WHERE user_id = ?`
+    )
+      .bind(hReg.user.organizationId, opUser.user.id)
+      .run();
+    await hCtx.env.DB.prepare(`UPDATE sessions SET organization_id = ? WHERE user_id = ?`)
+      .bind(hReg.user.organizationId, opUser.user.id)
+      .run();
+
+    const opCreateZone = await hCtx.app.fetch(
+      new Request('https://test.worker-manager.local/api/domains', {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${opUser.sessionToken}`,
+          'X-CSRF-Token': opUser.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ accountId: hAcct, domainName: 'blocked.example.com' }),
+      }),
+      hCtx.env
+    );
+    expect(opCreateZone.status).toBe(403);
+
+    // 4. Online degraded HTTPS 502 produces warning on public_https
+    const badHttpHarness = createDomainCloudflareHarness({ simulateUpstreamHttpsStatus: 502 });
+    const badCtx = createTestEnv(badHttpHarness.mockFetch);
+    cleanups.push(badCtx.cleanup);
+    const badReg = await registerTestUser(badCtx.app, badCtx.env, { email: 'badhttp@example.com' });
+    const badAcct = await seedAccount(badCtx, badReg, badHttpHarness.cfAcctA, 'Bad HTTP Account');
+    const badDiagRes = await badCtx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/domains/${badAcct}/zones/zone-a1/diagnostics`, {
+        method: 'POST',
+        headers: {
+          Cookie: `wm_session=${badReg.sessionToken}`,
+          'X-CSRF-Token': badReg.csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hostname: 'api.alpha.example.com' }),
+      }),
+      badCtx.env
+    );
+    expect(badDiagRes.status).toBe(200);
+    const badDiag = (await badDiagRes.json()) as {
+      diagnostics: { overallStatus: string; checks: Array<{ key: string; status: string }> };
+    };
+    expect(badDiag.diagnostics.overallStatus).toBe('warning');
+    expect(badDiag.diagnostics.checks.find((c) => c.key === 'public_https')?.status).toBe('warning');
   });
 });

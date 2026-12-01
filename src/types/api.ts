@@ -988,7 +988,7 @@ export interface DomainConnectionPlan {
     targetAccountId: string | null;
     targetScriptName: string | null;
     workersDevHost: string | null;
-    connectionMode: 'custom_domain' | 'cname_workers_dev' | null;
+    connectionMode: 'custom_domain' | 'cname_workers_dev' | 'worker_route' | null;
     originType: 'A' | 'AAAA' | 'CNAME' | null;
     originTarget: string | null;
     proxied: boolean;

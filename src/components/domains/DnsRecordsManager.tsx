@@ -13,7 +13,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { ApiError, apiFetch } from '../../lib/api';
 import type { DnsRecordItem, DomainDnsRecordType } from '../../types/api';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -104,6 +104,7 @@ export function DnsRecordsManager({
 
   const [deleteTarget, setDeleteTarget] = useState<DnsRecordItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [togglingProxyId, setTogglingProxyId] = useState<string | null>(null);
 
   const [showBindTools, setShowBindTools] = useState(false);
   const [bindExportText, setBindExportText] = useState<string | null>(null);
@@ -223,11 +224,43 @@ export function DnsRecordsManager({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save DNS record';
       setFormError(msg);
-      if (msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('cname')) {
+      if (err instanceof ApiError && err.status === 409 && err.data && typeof err.data === 'object') {
+        const data = err.data as { conflicts?: Array<{ message: string; conflictingRecordId?: string }> };
+        if (Array.isArray(data.conflicts) && data.conflicts.length > 0) {
+          setConflictList(data.conflicts);
+        } else {
+          setConflictList([{ message: msg }]);
+        }
+      } else if (msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('cname')) {
         setConflictList([{ message: msg }]);
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleProxy = async (rec: DnsRecordItem) => {
+    const type = (rec.type?.toUpperCase() || 'A') as DomainDnsRecordType;
+    if (!PROXYABLE_TYPES.has(type) || !canWrite) return;
+    setTogglingProxyId(rec.id);
+    try {
+      await apiFetch(`/api/dns/${accountId}/zones/${zoneId}/records/${rec.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          type,
+          name: rec.name,
+          content: rec.content,
+          ttl: rec.ttl ?? 1,
+          proxied: !rec.proxied,
+          comment: rec.comment || undefined,
+        }),
+      });
+      toast.success(`${!rec.proxied ? 'Enabled' : 'Disabled'} Cloudflare Proxy for ${rec.name}.`);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to toggle Cloudflare Proxy');
+    } finally {
+      setTogglingProxyId(null);
     }
   };
 
@@ -396,7 +429,22 @@ export function DnsRecordsManager({
                       </td>
                       <td className="py-2.5 px-3">
                         {proxyEligible ? (
-                          rec.proxied ? (
+                          canWrite ? (
+                            <button
+                              type="button"
+                              disabled={togglingProxyId === rec.id}
+                              onClick={() => handleToggleProxy(rec)}
+                              title={rec.proxied ? 'Click to switch to DNS only' : 'Click to enable Cloudflare Proxy'}
+                              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 transition-colors disabled:opacity-50 ${
+                                rec.proxied
+                                  ? 'text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/35 hover:bg-orange-100 dark:hover:bg-orange-950/60 font-medium'
+                                  : 'text-zinc-600 dark:text-zinc-400 bg-zinc-100/80 dark:bg-zinc-900 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
+                              }`}
+                            >
+                              {rec.proxied ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
+                              <span>{togglingProxyId === rec.id ? 'Updating…' : rec.proxied ? 'Proxied' : 'DNS only'}</span>
+                            </button>
+                          ) : rec.proxied ? (
                             <span className="inline-flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-medium">
                               <Cloud className="w-3.5 h-3.5" />
                               <span>Proxied</span>
@@ -518,9 +566,14 @@ export function DnsRecordsManager({
           {conflictList.length > 0 && (
             <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
+              <div className="space-y-1">
                 <p className="font-medium">Conflict detected — existing records were not overwritten.</p>
-                <p className="mt-0.5 opacity-90">Edit or delete the conflicting record before retrying.</p>
+                <ul className="list-disc pl-4 space-y-0.5 opacity-90">
+                  {conflictList.map((c, idx) => (
+                    <li key={idx}>{c.message}</li>
+                  ))}
+                </ul>
+                <p className="opacity-85">Edit or remove the conflicting record before retrying.</p>
               </div>
             </div>
           )}
@@ -672,6 +725,16 @@ export function DnsRecordsManager({
                   }
                 />
               </FormField>
+
+              {(form.type === 'A' && form.content.trim() === '192.0.2.1') ||
+              (form.type === 'AAAA' && form.content.trim().toLowerCase() === '100::') ? (
+                <div className="sm:col-span-3">
+                  <FeedbackBanner
+                    variant="warning"
+                    message="Placeholder IPs (192.0.2.1 / 100::) cannot be saved as real DNS destinations. Use a real public IP or connect an app directly via Custom Domain."
+                  />
+                </div>
+              ) : null}
 
               {form.type === 'MX' && (
                 <FormField label="Priority" required>

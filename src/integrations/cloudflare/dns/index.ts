@@ -716,17 +716,21 @@ export async function exportDnsBindZone(
   zoneId: string
 ): Promise<string> {
   const fetchFn = env.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const res = await fetchFn(
-    `${CLOUDFLARE_API_BASE}/zones/${encodeURIComponent(zoneId)}/dns_records/export`,
-    {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
+  try {
+    const res = await fetchFn(
+      `${CLOUDFLARE_API_BASE}/zones/${encodeURIComponent(zoneId)}/dns_records/export`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!res.ok) {
+      throw new CloudflareApiException(`Failed to export DNS records (HTTP ${res.status})`, res.status);
     }
-  );
-  if (!res.ok) {
-    throw new CloudflareApiException(`Failed to export DNS records (HTTP ${res.status})`, res.status);
+    return res.text();
+  } catch (err) {
+    throw normalizeCloudflareError(err, 'Failed to export DNS records');
   }
-  return res.text();
 }
 
 export async function importDnsBindZone(
@@ -744,27 +748,31 @@ export async function importDnsBindZone(
   form.append('file', new Blob([bindContent], { type: 'text/plain' }), 'zone.txt');
   form.append('proxied', proxied ? 'true' : 'false');
 
-  const res = await fetchFn(
-    `${CLOUDFLARE_API_BASE}/zones/${encodeURIComponent(zoneId)}/dns_records/import`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
-    }
-  );
-  const json = (await res.json().catch(() => null)) as {
-    success?: boolean;
-    result?: Record<string, unknown>;
-    errors?: Array<{ message?: string }>;
-  } | null;
-
-  if (!res.ok || json?.success === false) {
-    throw new CloudflareApiException(
-      json?.errors?.[0]?.message || `BIND import failed (HTTP ${res.status})`,
-      res.status
+  try {
+    const res = await fetchFn(
+      `${CLOUDFLARE_API_BASE}/zones/${encodeURIComponent(zoneId)}/dns_records/import`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      }
     );
+    const json = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      result?: Record<string, unknown>;
+      errors?: Array<{ message?: string }>;
+    } | null;
+
+    if (!res.ok || json?.success === false) {
+      throw new CloudflareApiException(
+        json?.errors?.[0]?.message || `BIND import failed (HTTP ${res.status})`,
+        res.status
+      );
+    }
+    return json?.result ?? {};
+  } catch (err) {
+    throw normalizeCloudflareError(err, 'BIND import failed');
   }
-  return json?.result ?? {};
 }
 
 export interface DohQueryResult {
