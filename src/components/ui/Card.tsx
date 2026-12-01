@@ -97,9 +97,9 @@ interface CardProps {
 
 const PADDING_MAP = {
   none: '',
-  sm: 'p-3.5',
-  md: 'p-5',
-  lg: 'p-6',
+  sm: 'p-3 sm:p-3.5',
+  md: 'p-4 sm:p-5',
+  lg: 'p-4 sm:p-6',
 };
 
 export function Card({
@@ -149,15 +149,15 @@ export function MetricCard({
       variant={variant}
       padding="sm"
       onClick={onClick}
-      className={`flex flex-col justify-between gap-2.5 min-h-[98px] ${className}`}
+      className={`flex flex-col justify-between gap-2 min-h-[86px] sm:min-h-[98px] ${className}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-xs font-medium text-stone-600 dark:text-stone-300 leading-snug">
+      <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+        <span className="text-[11px] sm:text-xs font-medium text-stone-600 dark:text-stone-300 leading-snug">
           {label}
         </span>
         {Icon && (
           <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
+            className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
             aria-hidden="true"
           >
             <Icon className="w-3.5 h-3.5" />
@@ -165,11 +165,11 @@ export function MetricCard({
         )}
       </div>
       <div className="space-y-0.5 min-w-0">
-        <div className={`text-xl sm:text-2xl font-bold font-mono tabular-nums tracking-tight leading-tight truncate ${VALUE_COLOR_CLASSES[variant]}`}>
+        <div className={`text-lg sm:text-2xl font-bold font-mono tabular-nums tracking-tight leading-tight truncate ${VALUE_COLOR_CLASSES[variant]}`}>
           {value}
         </div>
         {hint && (
-          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate pt-1">
+          <p className="text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 truncate pt-0.5 sm:pt-1">
             {hint}
           </p>
         )}
@@ -203,7 +203,7 @@ export function SectionCard({
     <section
       className={`rounded-xl border overflow-hidden ${VARIANT_SURFACE_CLASSES[variant]} ${className}`}
     >
-      <div className="px-5 py-4 border-b border-stone-200/80 dark:border-[#35241a] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-stone-200/80 dark:border-[#35241a] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {Icon && (
             <span
@@ -226,7 +226,7 @@ export function SectionCard({
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
       </div>
-      <div className={noPadding ? '' : 'p-5'}>{children}</div>
+      <div className={noPadding ? '' : 'p-4 sm:p-5'}>{children}</div>
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { validateKvExpirationTtl } from '../../../proxy-worker/kv-ttl';
 import type { WorkerEnv } from '../../../worker/types';
 import { createLegacyCloudflareClient, cloudflareJsonRequest } from '../client';
 import { CloudflareApiException } from '../errors';
@@ -54,16 +55,28 @@ export async function bulkPutKvPairs(
   if (!entries.length || entries.length > 1000) {
     throw new CloudflareApiException('Bulk KV write accepts between 1 and 1000 entries per batch.', 400);
   }
+  const validatedEntries = entries.map((entry, idx) => {
+    if (entry.expiration_ttl === undefined) {
+      return entry;
+    }
+    return {
+      ...entry,
+      expiration_ttl: validateKvExpirationTtl(
+        entry.expiration_ttl,
+        `Cloudflare KV bulk entry[${idx}] ("${entry.key}")`
+      ),
+    };
+  });
   const res = await cloudflareJsonRequest<Record<string, unknown>>(
     env,
     token,
     `/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}/bulk`,
     {
       method: 'PUT',
-      body: JSON.stringify(entries),
+      body: JSON.stringify(validatedEntries),
     }
   );
-  return { count: entries.length, result: res.result };
+  return { count: validatedEntries.length, result: res.result };
 }
 
 export async function bulkDeleteKvKeys(

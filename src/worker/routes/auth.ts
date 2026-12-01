@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { putKvWithValidatedTtl } from '../../proxy-worker/kv-ttl';
 import {
   buildTotpUri,
   encryptSecret,
@@ -365,14 +366,16 @@ async function completeSignIn(
   } else if (memberships.length > 1) {
     // Multi-org users MUST explicitly choose an organization instead of silently defaulting to LIMIT 1
     const challengeToken = generateSecureToken(32);
-    await c.env.APP_KV.put(
+    await putKvWithValidatedTtl(
+      c.env.APP_KV,
       `org_select:${sha256Hex(challengeToken)}`,
       JSON.stringify({
         userId: params.user.id,
         authMethod: params.authMethod,
         bypassMfa: Boolean(params.bypassMfa),
       }),
-      { expirationTtl: 300 }
+      300,
+      'auth org_select challenge'
     );
     return c.json({
       requiresOrgSelection: true,
@@ -1506,10 +1509,12 @@ authRoutes.post('/api/auth/mfa/setup', authMiddleware(), requireVerifiedEmail('s
   const encKey = getEncryptionKey(c.env);
   const enc = await encryptSecret(secret, encKey, c.env.ENCRYPTION_KEY_VERSION || 'v1');
 
-  await c.env.APP_KV.put(
+  await putKvWithValidatedTtl(
+    c.env.APP_KV,
     `mfa_pending:${auth.userId}`,
     JSON.stringify({ ciphertext: enc.ciphertext, iv: enc.iv, keyVersion: enc.keyVersion }),
-    { expirationTtl: 600 }
+    600,
+    'auth mfa_pending challenge'
   );
 
   return c.json({
@@ -1565,7 +1570,10 @@ authRoutes.post('/api/auth/mfa/enable', authMiddleware(), requireVerifiedEmail('
   }
 
   if (!encCipher || !encIv) {
-    return c.json({ error: 'Run MFA setup before enabling TOTP' }, 400);
+    return c.json(
+      { error: 'Pending MFA setup has expired or was not started. Please start a new Authenticator App setup.' },
+      400
+    );
   }
 
   const secret = await decryptSecretWithEnv(encCipher, encIv, c.env);
@@ -2729,10 +2737,12 @@ authRoutes.get('/api/auth/oauth/:provider/callback', async (c) => {
     const memberships = await getUserMemberships(c.env.DB, user.id);
     if (memberships.length > 1) {
       const challengeToken = generateSecureToken(32);
-      await c.env.APP_KV.put(
+      await putKvWithValidatedTtl(
+        c.env.APP_KV,
         `org_select:${sha256Hex(challengeToken)}`,
         JSON.stringify({ userId: user.id, authMethod: `sso_${provider}` }),
-        { expirationTtl: 300 }
+        300,
+        'auth sso org_select challenge'
       );
       return renderSsoPopup(
         {

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { Component, useCallback, useEffect, useId, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Copy,
   Eye,
@@ -10,13 +11,16 @@ import {
   Link2,
   LogOut,
   MailCheck,
+  QrCode,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { apiFetch, formatDateTime, formatRelativeTime } from '../lib/api';
+import { validateTotpProvisioningUri } from '../lib/totp-uri';
 import type { AuthUser, LoginHistoryRecord, PasskeyRecord, SessionRecord } from '../types/api';
 import { DocHelpButton } from './DocsView';
 import { StatusIndicator } from './StatusIndicator';
@@ -58,6 +62,35 @@ function base64UrlToUint8Array(str: string): Uint8Array {
   return out;
 }
 
+interface QrCodeErrorBoundaryProps {
+  children: ReactNode;
+  onError: () => void;
+}
+
+interface QrCodeErrorBoundaryState {
+  hasError: boolean;
+}
+
+class QrCodeErrorBoundary extends Component<QrCodeErrorBoundaryProps, QrCodeErrorBoundaryState> {
+  state: QrCodeErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): QrCodeErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Do not log QR payload or provisioning URI.
+    this.props.onError();
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
 export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: IdentitySecurityViewProps) {
   const toast = useToast();
   const baseId = useId();
@@ -69,8 +102,17 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [verifyToken, setVerifyToken] = useState('');
 
-  // MFA state
-  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  // MFA state (kept strictly in React memory, never persisted to browser storage)
+  const [mfaSetup, setMfaSetup] = useState<{
+    secret: string;
+    otpauthUri: string;
+    issuer: string;
+    account: string;
+  } | null>(null);
+  const [mfaSetupLoading, setMfaSetupLoading] = useState(false);
+  const [mfaEnabling, setMfaEnabling] = useState(false);
+  const [mfaQrError, setMfaQrError] = useState(false);
+  const [mfaInlineError, setMfaInlineError] = useState<string | null>(null);
   const [mfaVerifyCode, setMfaVerifyCode] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [disableMfaPassword, setDisableMfaPassword] = useState('');
@@ -94,6 +136,22 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
   useEffect(() => {
     setFullName(currentUser.fullName);
   }, [currentUser.fullName]);
+
+  useEffect(() => {
+    if (currentUser.mfaEnabled) {
+      setMfaSetup(null);
+      setMfaVerifyCode('');
+      setMfaQrError(false);
+      setMfaInlineError(null);
+    }
+  }, [currentUser.mfaEnabled]);
+
+  useEffect(() => {
+    return () => {
+      setMfaSetup(null);
+      setMfaVerifyCode('');
+    };
+  }, []);
 
   const loadSecurityData = useCallback(async () => {
     setLoadingData(true);
@@ -188,32 +246,107 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
     }
   };
 
+  const clearMfaEnrollmentState = useCallback(() => {
+    setMfaSetup(null);
+    setMfaVerifyCode('');
+    setMfaQrError(false);
+    setMfaInlineError(null);
+  }, []);
+
   const handleStartMfa = async () => {
     setFeedback(null);
+    setMfaInlineError(null);
+    setMfaQrError(false);
+    setMfaVerifyCode('');
+    setRecoveryCodes(null);
+    setMfaSetupLoading(true);
     try {
-      const res = await apiFetch<{ secret: string; otpauthUri: string }>('/api/auth/mfa/setup', { method: 'POST' });
-      setMfaSetup(res);
+      const res = await apiFetch<{
+        secret: string;
+        otpauthUri: string;
+        issuer?: string;
+        account?: string;
+      }>('/api/auth/mfa/setup', { method: 'POST' });
+
+      const cleanSecret = typeof res?.secret === 'string' ? res.secret.trim() : '';
+      if (!/^[A-Z2-7]{16,}=*$/i.test(cleanSecret)) {
+        clearMfaEnrollmentState();
+        setFeedback({
+          type: 'error',
+          message: 'Authenticator setup returned an invalid secret key. Please try again.',
+        });
+        return;
+      }
+
+      const validated = validateTotpProvisioningUri(res?.otpauthUri);
+      if (!validated.valid) {
+        clearMfaEnrollmentState();
+        setFeedback({ type: 'error', message: validated.reason });
+        return;
+      }
+
+      setMfaSetup({
+        secret: cleanSecret,
+        otpauthUri: validated.uri,
+        issuer: res.issuer || validated.issuer,
+        account: res.account || validated.account,
+      });
     } catch (err) {
-      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Failed to initialize MFA setup' });
+      clearMfaEnrollmentState();
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to initialize MFA setup',
+      });
+    } finally {
+      setMfaSetupLoading(false);
     }
   };
 
   const handleEnableMfa = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!mfaSetup) {
+      setFeedback({
+        type: 'error',
+        message: 'Authenticator setup is not active. Click Enable Authenticator App to begin.',
+      });
+      return;
+    }
+
+    const cleanedCode = mfaVerifyCode.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanedCode)) {
+      const msg = 'Enter the 6-digit verification code from your authenticator app.';
+      setMfaInlineError(msg);
+      setFeedback({ type: 'error', message: msg });
+      return;
+    }
+
     setFeedback(null);
+    setMfaInlineError(null);
+    setMfaEnabling(true);
     try {
-      const res = await apiFetch<{ recoveryCodes: string[] }>('/api/auth/mfa/enable', {
+      const res = await apiFetch<{ enabled?: boolean; recoveryCodes: string[] }>('/api/auth/mfa/enable', {
         method: 'POST',
-        body: JSON.stringify({ code: mfaVerifyCode.trim() }),
+        body: JSON.stringify({ code: cleanedCode }),
       });
       setRecoveryCodes(res.recoveryCodes);
-      setMfaSetup(null);
-      setMfaVerifyCode('');
+      clearMfaEnrollmentState();
       await onUserUpdated();
       setFeedback({ type: 'success', message: 'TOTP MFA enabled. Save your recovery codes securely.' });
       toast.success('TOTP MFA enabled.');
     } catch (err) {
-      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Failed to enable MFA' });
+      const msg = err instanceof Error ? err.message : 'Failed to enable MFA';
+      const normalized = msg.toLowerCase();
+      if (normalized.includes('expired') || normalized.includes('run mfa setup')) {
+        // Never reuse an expired enrollment secret.
+        clearMfaEnrollmentState();
+        const expiredMsg = 'Your MFA setup session has expired. Click Enable Authenticator App to generate a new QR code.';
+        setFeedback({ type: 'error', message: expiredMsg });
+      } else {
+        setMfaInlineError(msg);
+        setFeedback({ type: 'error', message: msg });
+      }
+    } finally {
+      setMfaEnabling(false);
     }
   };
 
@@ -333,9 +466,16 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
     }
   };
 
-  const copyText = (text: string, label: string) => {
-    navigator.clipboard?.writeText(text);
-    toast.info(`Copied ${label} to clipboard.`);
+  const copyText = async (text: string, label: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(text);
+      toast.info(`Copied ${label} to clipboard.`);
+    } catch {
+      toast.error(`Unable to copy ${label}. Select and copy manually.`);
+    }
   };
 
   return (
@@ -361,7 +501,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
       )}
 
       {/* Security Posture KPI Summary */}
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <MetricCard
           label="Email Verification"
           value={currentUser.emailVerified ? 'Verified' : 'Pending'}
@@ -517,8 +657,9 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
           <div className="flex items-center gap-2">
             <StatusIndicator status={currentUser.mfaEnabled ? 'Active' : 'Disabled'} />
             {!currentUser.mfaEnabled && !mfaSetup && (
-              <Button variant="primary" size="sm" onClick={handleStartMfa}>
-                Configure TOTP MFA
+              <Button variant="primary" size="sm" loading={mfaSetupLoading} onClick={handleStartMfa}>
+                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Enable Authenticator App</span>
               </Button>
             )}
           </div>
@@ -527,51 +668,157 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
         <div className="space-y-4 text-xs">
           {!mfaSetup && !recoveryCodes && !currentUser.mfaEnabled && (
             <p className="text-stone-600 dark:text-stone-300">
-              Protect this account with any standard RFC-6238 authenticator app (1Password, Bitwarden, Google Authenticator).
+              Protect this account with any standard RFC-6238 authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, or Bitwarden Authenticator).
             </p>
           )}
 
           {mfaSetup && (
             <form
               onSubmit={handleEnableMfa}
-              className="p-4 rounded-xl border border-stone-200 dark:border-[#35241a] bg-orange-50/40 dark:bg-[#120c09] space-y-3"
+              className="p-4 sm:p-5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-orange-50/40 dark:bg-[#120c09] space-y-4"
             >
-              <div className="font-medium text-stone-900 dark:text-white">
-                Add this setup key to Google Authenticator, 1Password, or Bitwarden:
-              </div>
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                <code className="flex-1 min-w-0 p-2.5 rounded-lg bg-white dark:bg-[#1a120d] border border-stone-200 dark:border-[#35241a] font-mono select-all break-all">
-                  {mfaSetup.secret}
-                </code>
-                <Button variant="outline" size="md" onClick={() => copyText(mfaSetup.otpauthUri, 'otpauth URI')}>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy URI</span>
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  type="text"
-                  required
-                  mono
-                  aria-label="6-digit authenticator code"
-                  value={mfaVerifyCode}
-                  onChange={(e) => setMfaVerifyCode(e.target.value)}
-                  placeholder="Enter 6-digit authenticator code"
-                  className="max-w-xs tabular-nums"
-                />
-                <Button type="submit" variant="primary" size="md">
-                  Verify &amp; Enable MFA
-                </Button>
-                <Button
-                  variant="outline"
-                  size="md"
-                  onClick={() => {
-                    setMfaSetup(null);
-                    setMfaVerifyCode('');
-                  }}
-                >
-                  Cancel
-                </Button>
+              <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-5 items-start">
+                {/* Local QR Code Container (high-contrast white background in light & dark modes) */}
+                <div className="flex flex-col items-center gap-2.5 mx-auto md:mx-0">
+                  {!mfaQrError ? (
+                    <div
+                      data-testid="mfa-qr-container"
+                      className="p-3 rounded-xl bg-white border border-stone-200 shadow-xs inline-flex items-center justify-center"
+                    >
+                      <QrCodeErrorBoundary onError={() => setMfaQrError(true)}>
+                        <QRCodeSVG
+                          value={mfaSetup.otpauthUri}
+                          size={216}
+                          level="M"
+                          marginSize={4}
+                          bgColor="#FFFFFF"
+                          fgColor="#000000"
+                          title={`Authenticator QR code for ${mfaSetup.issuer} (${mfaSetup.account})`}
+                          className="w-48 h-48 sm:w-54 sm:h-54 max-w-full"
+                        />
+                      </QrCodeErrorBoundary>
+                    </div>
+                  ) : (
+                    <div
+                      role="alert"
+                      className="w-56 p-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-center space-y-1.5"
+                    >
+                      <AlertCircle className="w-5 h-5 mx-auto text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <div className="font-medium">QR rendering unavailable</div>
+                      <p className="text-[11px] leading-relaxed">
+                        Use the manual Base32 setup key or provisioning URI to add this account to your authenticator app.
+                      </p>
+                    </div>
+                  )}
+                  <span className="text-[11px] text-stone-500 dark:text-stone-400 text-center max-w-[230px]">
+                    Scan with Google Authenticator, Microsoft Authenticator, 1Password, or Bitwarden.
+                  </span>
+                </div>
+
+                {/* Instructions, Manual Secret Fallback, Copy Actions & Verification */}
+                <div className="space-y-4 min-w-0">
+                  <div className="space-y-2">
+                    <div className="font-semibold text-sm text-stone-900 dark:text-white">
+                      Enroll your Authenticator App
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1 text-stone-700 dark:text-stone-300 leading-relaxed">
+                      <li>Open an authenticator application on your phone or password manager.</li>
+                      <li>Scan the displayed QR code, or enter the manual setup key below.</li>
+                      <li>Enter the 6-digit code generated by the application.</li>
+                      <li>Confirm MFA activation to protect your account and save recovery codes.</li>
+                    </ol>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-stone-800 dark:text-stone-200">
+                        Manual Setup Key (Base32 fallback)
+                      </span>
+                      <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                        {mfaSetup.issuer} · SHA1 · 6 digits · 30s
+                      </span>
+                    </div>
+                    <code
+                      data-testid="mfa-manual-secret"
+                      className="block w-full p-2.5 rounded-lg bg-white dark:bg-[#1a120d] border border-stone-200 dark:border-[#35241a] font-mono text-stone-900 dark:text-stone-100 select-all break-all"
+                    >
+                      {mfaSetup.secret}
+                    </code>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void copyText(mfaSetup.secret, 'setup key')}
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy Secret</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void copyText(mfaSetup.otpauthUri, 'provisioning URI')}
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy Provisioning URI</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {mfaInlineError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50/80 dark:bg-red-950/30 px-3 py-2 text-red-800 dark:text-red-300"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{mfaInlineError}</span>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-stone-200 dark:border-[#35241a] space-y-2.5">
+                    <FormField
+                      id={`${baseId}-mfa-verify-code`}
+                      label="6-digit verification code"
+                      required
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          id={`${baseId}-mfa-verify-code`}
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={12}
+                          required
+                          mono
+                          aria-label="6-digit authenticator code"
+                          value={mfaVerifyCode}
+                          onChange={(e) => {
+                            setMfaVerifyCode(e.target.value);
+                            if (mfaInlineError) setMfaInlineError(null);
+                          }}
+                          placeholder="Enter 6-digit code"
+                          className="w-full sm:w-48 tabular-nums"
+                        />
+                        <Button type="submit" variant="primary" size="md" loading={mfaEnabling}>
+                          Verify &amp; Enable MFA
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="md"
+                          disabled={mfaEnabling}
+                          onClick={() => {
+                            clearMfaEnrollmentState();
+                            setFeedback(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </FormField>
+                  </div>
+                </div>
               </div>
             </form>
           )}

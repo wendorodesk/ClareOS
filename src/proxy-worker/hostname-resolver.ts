@@ -1,6 +1,13 @@
 import { decryptSecretWithEnv } from '../worker/security';
 import type { D1DatabaseLike, DurableObjectNamespaceLike, KVNamespaceLike, WorkerEnv } from '../worker/types';
 import {
+  MIN_KV_EXPIRATION_TTL_SECONDS,
+  parseConfiguredKvExpirationTtl,
+  parsePositiveSeconds,
+  putKvWithValidatedTtl,
+  validateKvExpirationTtl,
+} from './kv-ttl';
+import {
   DEFAULT_GATEWAY_POLICY,
   DEFAULT_HEADER_POLICY,
   isValidPublicHostname,
@@ -11,8 +18,42 @@ import {
 } from './proxy-config';
 import { ProxyError } from './proxy-errors';
 
-export const PROXY_CACHE_TTL_SECONDS = 30;
+export { MIN_KV_EXPIRATION_TTL_SECONDS, putKvWithValidatedTtl, validateKvExpirationTtl };
+
+// Logical cache refresh interval (independent of Cloudflare KV's 60s minimum expirationTtl)
+export const PROXY_CACHE_REFRESH_SECONDS = 30;
+// Cloudflare KV requires expirationTtl >= 60 seconds
+export const PROXY_CACHE_TTL_SECONDS = 60;
 export const PROXY_TOMBSTONE_TTL_SECONDS = 120;
+
+export interface ProxyCacheTimings {
+  refreshIntervalSeconds: number;
+  kvExpirationTtlSeconds: number;
+  tombstoneTtlSeconds: number;
+}
+
+export function resolveProxyCacheTimings(env?: Partial<ProxyEnvBindings>): ProxyCacheTimings {
+  const refreshIntervalSeconds = parsePositiveSeconds(
+    env?.PROXY_CACHE_REFRESH_SECONDS,
+    PROXY_CACHE_REFRESH_SECONDS,
+    'PROXY_CACHE_REFRESH_SECONDS'
+  );
+  const kvExpirationTtlSeconds = parseConfiguredKvExpirationTtl(
+    env?.PROXY_CACHE_TTL_SECONDS,
+    PROXY_CACHE_TTL_SECONDS,
+    'PROXY_CACHE_TTL_SECONDS'
+  );
+  const tombstoneTtlSeconds = parseConfiguredKvExpirationTtl(
+    env?.PROXY_TOMBSTONE_TTL_SECONDS,
+    PROXY_TOMBSTONE_TTL_SECONDS,
+    'PROXY_TOMBSTONE_TTL_SECONDS'
+  );
+  return {
+    refreshIntervalSeconds,
+    kvExpirationTtlSeconds,
+    tombstoneTtlSeconds,
+  };
+}
 
 export interface ProxyRouteTarget {
   mappingId: string;
@@ -43,11 +84,17 @@ function getProxyKvNamespaces(env: ProxyEnvBindings): KVNamespaceLike[] {
 async function writeTombstoneToKv(
   kv: KVNamespaceLike,
   hostname: string,
-  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string }
+  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string },
+  tombstoneTtlSeconds = PROXY_TOMBSTONE_TTL_SECONDS
 ): Promise<void> {
+  const validatedTtl = validateKvExpirationTtl(
+    tombstoneTtlSeconds,
+    `proxy tombstone for "${normalizeHostname(hostname)}"`
+  );
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + PROXY_TOMBSTONE_TTL_SECONDS * 1000).toISOString();
-  await kv.put(
+  const expiresAt = new Date(now.getTime() + validatedTtl * 1000).toISOString();
+  await putKvWithValidatedTtl(
+    kv,
     getProxyKvKey(hostname),
     JSON.stringify({
       mappingId: meta?.mappingId || 'invalidated',
@@ -61,7 +108,8 @@ async function writeTombstoneToKv(
       cachedAt: now.toISOString(),
       cacheExpiresAt: expiresAt,
     }),
-    { expirationTtl: PROXY_TOMBSTONE_TTL_SECONDS }
+    validatedTtl,
+    `proxy tombstone for "${normalizeHostname(hostname)}"`
   );
 }
 
@@ -71,6 +119,7 @@ async function deleteKeyFromAllKv(
   options?: {
     tombstoneOnFailure?: boolean;
     strict?: boolean;
+    tombstoneTtlSeconds?: number;
     meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string };
   }
 ): Promise<void> {
@@ -86,7 +135,7 @@ async function deleteKeyFromAllKv(
       lastErr = err;
       if (options?.tombstoneOnFailure !== false) {
         try {
-          await writeTombstoneToKv(kv, hostname, options?.meta);
+          await writeTombstoneToKv(kv, hostname, options?.meta, options?.tombstoneTtlSeconds);
           cleared = true;
         } catch (tombErr) {
           lastErr = tombErr;
@@ -98,6 +147,10 @@ async function deleteKeyFromAllKv(
     }
   }
   if (failures.length > 0 && options?.strict !== false) {
+    console.error('[Proxy Cache Invalidation Error]', {
+      hostname: normalizeHostname(hostname),
+      errors: failures,
+    });
     throw new ProxyError(
       'PROXY_CACHE_UNAVAILABLE',
       'Unable to safely invalidate proxy routing cache.',
@@ -109,7 +162,8 @@ async function deleteKeyFromAllKv(
 async function tombstoneOrDeleteAllKv(
   namespaces: KVNamespaceLike[],
   hostname: string,
-  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string }
+  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string },
+  tombstoneTtlSeconds = PROXY_TOMBSTONE_TTL_SECONDS
 ): Promise<void> {
   const key = getProxyKvKey(hostname);
   const failures: string[] = [];
@@ -117,7 +171,7 @@ async function tombstoneOrDeleteAllKv(
     let settled = false;
     let lastErr: unknown;
     try {
-      await writeTombstoneToKv(kv, hostname, meta);
+      await writeTombstoneToKv(kv, hostname, meta, tombstoneTtlSeconds);
       settled = true;
     } catch (err) {
       lastErr = err;
@@ -133,6 +187,12 @@ async function tombstoneOrDeleteAllKv(
     }
   }
   if (failures.length > 0) {
+    console.error('[Proxy Cache Sync Error]', {
+      hostname: normalizeHostname(hostname),
+      status: meta?.status,
+      deleted: Boolean(meta?.deleted),
+      errors: failures,
+    });
     throw new ProxyError(
       'PROXY_CACHE_UNAVAILABLE',
       'Unable to synchronize non-active proxy mapping state in cache.',
@@ -154,6 +214,9 @@ export interface ProxyEnvBindings {
   ENVIRONMENT?: string;
   RATE_LIMIT_STRICT?: string;
   PROXY_STRICT_RATE_LIMIT?: string;
+  PROXY_CACHE_REFRESH_SECONDS?: string | number;
+  PROXY_CACHE_TTL_SECONDS?: string | number;
+  PROXY_TOMBSTONE_TTL_SECONDS?: string | number;
   dnsLookup?: DnsLookupFn;
 }
 
@@ -288,7 +351,12 @@ function parseTimestampMs(iso?: string): number {
   return Date.parse(iso);
 }
 
-function isKvEntryExpired(parsed: ProxyKvCacheEntry, nowMs: number): boolean {
+function isKvEntryExpired(
+  parsed: ProxyKvCacheEntry,
+  nowMs: number,
+  refreshIntervalSeconds = PROXY_CACHE_REFRESH_SECONDS,
+  tombstoneTtlSeconds = PROXY_TOMBSTONE_TTL_SECONDS
+): boolean {
   if (parsed.cacheExpiresAt !== undefined) {
     const expMs = parseTimestampMs(parsed.cacheExpiresAt);
     return Number.isNaN(expMs) || expMs <= nowMs;
@@ -297,8 +365,8 @@ function isKvEntryExpired(parsed: ProxyKvCacheEntry, nowMs: number): boolean {
     const cachedMs = parseTimestampMs(parsed.cachedAt);
     const maxAgeMs =
       parsed.deleted || (parsed.status && parsed.status !== 'active')
-        ? PROXY_TOMBSTONE_TTL_SECONDS * 1000
-        : PROXY_CACHE_TTL_SECONDS * 1000;
+        ? tombstoneTtlSeconds * 1000
+        : refreshIntervalSeconds * 1000;
     return Number.isNaN(cachedMs) || cachedMs + maxAgeMs <= nowMs;
   }
   return false;
@@ -326,6 +394,7 @@ export async function resolveProxyTarget(
   const kvNamespaces = getProxyKvNamespaces(env);
   let sawD1Miss = false;
   const nowMs = Date.now();
+  const timings = resolveProxyCacheTimings(env);
 
   // 1. D1 is authoritative whenever bound so disabled/deleted/modified mappings cannot use stale KV
   if (env.DB) {
@@ -403,7 +472,7 @@ export async function resolveProxyTarget(
       if (kvNamespaces.length > 0) {
         if (candidate.status === 'active') {
           const cachedAt = new Date(nowMs).toISOString();
-          const cacheExpiresAt = new Date(nowMs + PROXY_CACHE_TTL_SECONDS * 1000).toISOString();
+          const cacheExpiresAt = new Date(nowMs + timings.refreshIntervalSeconds * 1000).toISOString();
           const kvSafeEntry: ProxyKvCacheEntry = {
             ...candidate,
             source: 'd1',
@@ -419,22 +488,41 @@ export async function resolveProxyTarget(
           const serialized = JSON.stringify(kvSafeEntry);
           for (const kv of kvNamespaces) {
             try {
-              await kv.put(kvKey, serialized, { expirationTtl: PROXY_CACHE_TTL_SECONDS });
-            } catch {
+              await putKvWithValidatedTtl(
+                kv,
+                kvKey,
+                serialized,
+                timings.kvExpirationTtlSeconds,
+                `proxy cache sync for "${hostname}"`
+              );
+            } catch (kvErr) {
+              console.error('[Proxy Cache Sync Error]', {
+                hostname,
+                mappingId: row.id,
+                organizationId: row.organization_id,
+                expirationTtl: timings.kvExpirationTtlSeconds,
+                error: kvErr instanceof Error ? kvErr.message : String(kvErr),
+              });
               // If refreshing KV fails, remove stale cache entry or fail closed if deletion also fails
               await deleteKeyFromAllKv([kv], hostname, {
                 tombstoneOnFailure: true,
                 strict: true,
+                tombstoneTtlSeconds: timings.tombstoneTtlSeconds,
                 meta: { mappingId: row.id, organizationId: row.organization_id, status: 'disabled' },
               });
             }
           }
         } else {
-          await tombstoneOrDeleteAllKv(kvNamespaces, hostname, {
-            mappingId: row.id,
-            organizationId: row.organization_id,
-            status: candidate.status,
-          });
+          await tombstoneOrDeleteAllKv(
+            kvNamespaces,
+            hostname,
+            {
+              mappingId: row.id,
+              organizationId: row.organization_id,
+              status: candidate.status,
+            },
+            timings.tombstoneTtlSeconds
+          );
         }
       }
     } else {
@@ -481,6 +569,7 @@ export async function resolveProxyTarget(
         await deleteKeyFromAllKv([kv], hostname, {
           tombstoneOnFailure: true,
           strict: !env.DB,
+          tombstoneTtlSeconds: timings.tombstoneTtlSeconds,
           meta: { deleted: true },
         });
         if (!env.DB) {
@@ -493,10 +582,11 @@ export async function resolveProxyTarget(
         continue;
       }
 
-      if (isKvEntryExpired(parsed, nowMs)) {
+      if (isKvEntryExpired(parsed, nowMs, timings.refreshIntervalSeconds, timings.tombstoneTtlSeconds)) {
         await deleteKeyFromAllKv([kv], hostname, {
           tombstoneOnFailure: false,
           strict: false,
+          tombstoneTtlSeconds: timings.tombstoneTtlSeconds,
         });
         continue;
       }
@@ -535,11 +625,16 @@ export async function resolveProxyTarget(
           if (orgRow) staleD1Entry = true;
         }
         if (staleD1Entry) {
-          await tombstoneOrDeleteAllKv(kvNamespaces, hostname, {
-            mappingId: parsed.mappingId,
-            organizationId: parsed.organizationId,
-            deleted: true,
-          });
+          await tombstoneOrDeleteAllKv(
+            kvNamespaces,
+            hostname,
+            {
+              mappingId: parsed.mappingId,
+              organizationId: parsed.organizationId,
+              deleted: true,
+            },
+            timings.tombstoneTtlSeconds
+          );
           kvRejectedNonActive = 'deleted';
           break;
         }
@@ -562,6 +657,7 @@ export async function resolveProxyTarget(
         await deleteKeyFromAllKv([kv], hostname, {
           tombstoneOnFailure: true,
           strict: !env.DB,
+          tombstoneTtlSeconds: timings.tombstoneTtlSeconds,
           meta: { deleted: true },
         });
         if (!env.DB) {

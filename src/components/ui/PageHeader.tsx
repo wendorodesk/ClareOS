@@ -17,7 +17,7 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4 pb-1">
+    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 pb-0.5 sm:pb-1">
       <div className="min-w-0 flex-1 max-w-3xl space-y-1">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Page path" className="flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
@@ -40,11 +40,11 @@ export function PageHeader({
           </nav>
         )}
         {eyebrow && (
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-700 dark:text-orange-400">
+          <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-orange-700 dark:text-orange-400">
             {eyebrow}
           </p>
         )}
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900 dark:text-white leading-tight">
+        <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-stone-900 dark:text-white leading-tight">
           {title}
         </h1>
         {description && (
@@ -54,7 +54,7 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end shrink-0">{actions}</div>
       )}
     </div>
   );

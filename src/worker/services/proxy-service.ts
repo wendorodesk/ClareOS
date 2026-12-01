@@ -5,8 +5,10 @@ import {
 import {
   getProxyKvKey,
   parseGatewayPolicy,
-  PROXY_CACHE_TTL_SECONDS,
   PROXY_TOMBSTONE_TTL_SECONDS,
+  putKvWithValidatedTtl,
+  resolveProxyCacheTimings,
+  validateKvExpirationTtl,
 } from '../../proxy-worker/hostname-resolver';
 import {
   DEFAULT_GATEWAY_POLICY,
@@ -37,11 +39,17 @@ function getProxyKvNamespaces(env: WorkerEnv): KVNamespaceLike[] {
 async function writeProxyInvalidationTombstone(
   kv: KVNamespaceLike,
   hostname: string,
-  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string }
+  meta?: { mappingId?: string; organizationId?: string; deleted?: boolean; status?: string },
+  tombstoneTtlSeconds = PROXY_TOMBSTONE_TTL_SECONDS
 ): Promise<void> {
+  const validatedTtl = validateKvExpirationTtl(
+    tombstoneTtlSeconds,
+    `proxy invalidation tombstone for "${normalizeHostname(hostname)}"`
+  );
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + PROXY_TOMBSTONE_TTL_SECONDS * 1000).toISOString();
-  await kv.put(
+  const expiresAt = new Date(now.getTime() + validatedTtl * 1000).toISOString();
+  await putKvWithValidatedTtl(
+    kv,
     getProxyKvKey(hostname),
     JSON.stringify({
       mappingId: meta?.mappingId || 'invalidated',
@@ -55,7 +63,8 @@ async function writeProxyInvalidationTombstone(
       cachedAt: now.toISOString(),
       cacheExpiresAt: expiresAt,
     }),
-    { expirationTtl: PROXY_TOMBSTONE_TTL_SECONDS }
+    validatedTtl,
+    `proxy invalidation tombstone for "${normalizeHostname(hostname)}"`
   );
 }
 
@@ -70,6 +79,7 @@ export async function invalidateProxyHostnameCache(
   );
   if (namespaces.length === 0 || uniqueHosts.length === 0) return;
 
+  const timings = resolveProxyCacheTimings(env);
   const preferTombstone = Boolean(meta?.deleted) || (Boolean(meta?.status) && meta?.status !== 'active');
   const failures: string[] = [];
 
@@ -80,7 +90,7 @@ export async function invalidateProxyHostnameCache(
       let lastErr: unknown;
       if (preferTombstone) {
         try {
-          await writeProxyInvalidationTombstone(kv, host, meta);
+          await writeProxyInvalidationTombstone(kv, host, meta, timings.tombstoneTtlSeconds);
           settled = true;
         } catch (tombErr) {
           lastErr = tombErr;
@@ -108,7 +118,7 @@ export async function invalidateProxyHostnameCache(
         }
         if (!settled) {
           try {
-            await writeProxyInvalidationTombstone(kv, host, meta);
+            await writeProxyInvalidationTombstone(kv, host, meta, timings.tombstoneTtlSeconds);
             settled = true;
           } catch (tombErr) {
             lastErr = tombErr;
@@ -122,7 +132,14 @@ export async function invalidateProxyHostnameCache(
   }
 
   if (failures.length > 0) {
-    throw new Error(`Proxy cache invalidation failed: ${redactSecrets(failures.join('; '))}`);
+    const redactedFailures = redactSecrets(failures.join('; '));
+    console.error('[Proxy Cache Invalidation Error]', {
+      hostnames: uniqueHosts,
+      mappingId: meta?.mappingId,
+      organizationId: meta?.organizationId,
+      errors: redactedFailures,
+    });
+    throw new Error(`Proxy cache invalidation failed: ${redactedFailures}`);
   }
 }
 
@@ -948,32 +965,42 @@ export async function syncPrimaryProxyWorkerDeployment(
     };
 
     if (m.status === 'active') {
-      const cacheNow = new Date();
-      const cacheExpiresAt = new Date(cacheNow.getTime() + PROXY_CACHE_TTL_SECONDS * 1000).toISOString();
-      const kvPayload = JSON.stringify({
-        mappingId: m.id,
-        organizationId,
-        publicHostname: m.public_hostname,
-        upstreamUrl: m.upstream_worker_url,
-        upstreamHostname: new URL(m.upstream_worker_url).hostname,
-        status: m.status,
-        headerPolicy: policy,
-        gatewayPolicy,
-        source: 'd1',
-        updatedAt: mappingUpdatedAt,
-        cachedAt: cacheNow.toISOString(),
-        cacheExpiresAt,
-      });
       const kvNamespaces = getProxyKvNamespaces(env);
+      let attemptedTtl: number | undefined;
       try {
+        const timings = resolveProxyCacheTimings(env);
+        attemptedTtl = timings.kvExpirationTtlSeconds;
+        const cacheNow = new Date();
+        const cacheExpiresAt = new Date(
+          cacheNow.getTime() + timings.refreshIntervalSeconds * 1000
+        ).toISOString();
+        const kvPayload = JSON.stringify({
+          mappingId: m.id,
+          organizationId,
+          publicHostname: m.public_hostname,
+          upstreamUrl: m.upstream_worker_url,
+          upstreamHostname: new URL(m.upstream_worker_url).hostname,
+          status: m.status,
+          headerPolicy: policy,
+          gatewayPolicy,
+          source: 'd1',
+          updatedAt: mappingUpdatedAt,
+          cachedAt: cacheNow.toISOString(),
+          cacheExpiresAt,
+        });
         await Promise.all(
           kvNamespaces.map((kv) =>
-            kv.put(getProxyKvKey(m.public_hostname), kvPayload, {
-              expirationTtl: PROXY_CACHE_TTL_SECONDS,
-            })
+            putKvWithValidatedTtl(
+              kv,
+              getProxyKvKey(m.public_hostname),
+              kvPayload,
+              timings.kvExpirationTtlSeconds,
+              `proxy cache sync for "${m.public_hostname}"`
+            )
           )
         );
       } catch (kvErr) {
+        const safeErr = redactSecrets(kvErr instanceof Error ? kvErr.message : 'KV write error');
         let invErrorMsg = '';
         try {
           await invalidateProxyHostnameCache(env, [m.public_hostname], {
@@ -984,8 +1011,16 @@ export async function syncPrimaryProxyWorkerDeployment(
         } catch (invErr) {
           invErrorMsg = `; fallback invalidation also failed: ${redactSecrets(invErr instanceof Error ? invErr.message : 'unknown')}`;
         }
+        console.error('[Proxy Cache Sync Error]', {
+          hostname: m.public_hostname,
+          mappingId: m.id,
+          organizationId,
+          expirationTtl: attemptedTtl,
+          error: safeErr,
+          fallbackInvalidationError: invErrorMsg || undefined,
+        });
         throw new Error(
-          `Failed to synchronize proxy cache for "${m.public_hostname}": ${redactSecrets(kvErr instanceof Error ? kvErr.message : 'KV write error')}${invErrorMsg}`
+          `Failed to synchronize proxy cache for "${m.public_hostname}": ${safeErr}${invErrorMsg}`
         );
       }
     } else {

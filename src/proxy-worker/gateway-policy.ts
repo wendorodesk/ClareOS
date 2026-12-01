@@ -1,4 +1,5 @@
 import type { D1DatabaseLike, DurableObjectNamespaceLike, KVNamespaceLike } from '../worker/types';
+import { putKvWithValidatedTtl } from './kv-ttl';
 import { isValidSha256Hex, validateCorsAllowOrigin, type ProxyGatewayPolicy } from './proxy-config';
 import { ProxyError } from './proxy-errors';
 
@@ -351,7 +352,7 @@ async function incrementGatewayRateLimit(
         429
       );
     }
-    await kv.put(rlKey, String(current + 1), { expirationTtl: 130 });
+    await putKvWithValidatedTtl(kv, rlKey, String(current + 1), 130, `gateway rate limit for "${publicHostname}"`);
     return {
       remaining: Math.max(0, limitPerMinute - weightedBefore - 1),
       mode: 'kv-non-atomic',

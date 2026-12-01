@@ -1,3 +1,4 @@
+import { validateKvExpirationTtl } from '../proxy-worker/kv-ttl';
 import type { KVNamespaceLike } from '../worker/types';
 
 interface KvEntry {
@@ -19,7 +20,11 @@ export class LocalKVNamespace implements KVNamespaceLike {
   }
 
   async put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void> {
-    const expiresAt = options?.expirationTtl ? Date.now() + options.expirationTtl * 1000 : undefined;
+    let expiresAt: number | undefined;
+    if (options?.expirationTtl !== undefined) {
+      const validatedTtl = validateKvExpirationTtl(options.expirationTtl, `LocalKVNamespace(${key})`);
+      expiresAt = Date.now() + validatedTtl * 1000;
+    }
     this.store.set(key, { value, expiresAt });
   }
 

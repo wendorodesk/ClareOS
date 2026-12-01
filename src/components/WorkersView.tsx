@@ -188,7 +188,7 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
       />
 
       {/* Inventory KPI Strip */}
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <MetricCard
           label="Synchronized Workers"
           value={stats.active}

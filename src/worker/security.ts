@@ -1,6 +1,7 @@
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import JSZip from 'jszip';
+import { ensureMinimumKvExpirationTtl, putKvWithValidatedTtl } from '../proxy-worker/kv-ttl';
 import {
   decryptSecret,
   generateUuid,
@@ -582,7 +583,8 @@ export async function checkRateLimit(
     if (weightedBefore >= limit) {
       return { allowed: false, remaining: 0, retryAfterSeconds, resetAt };
     }
-    await kv.put(fullKey, String(current + 1), { expirationTtl: windowSeconds * 2 + 5 });
+    const rateLimitTtl = ensureMinimumKvExpirationTtl(windowSeconds * 2 + 5, `rate limit "${key}"`);
+    await putKvWithValidatedTtl(kv, fullKey, String(current + 1), rateLimitTtl, `rate limit "${key}"`);
     return { allowed: true, remaining: Math.max(0, limit - weightedBefore - 1), resetAt };
   } catch {
     return { allowed: false, remaining: 0, unavailable: true };

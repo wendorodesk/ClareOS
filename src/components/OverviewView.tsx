@@ -205,7 +205,7 @@ export function OverviewView({
   const isPinned = (id: string) => favorites.some((f) => f.id === id);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         eyebrow={organizationName ? `${organizationName} Workspace` : 'Control Plane'}
         title="Platform Overview"
@@ -305,7 +305,7 @@ export function OverviewView({
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3">
               {onboardingSteps.map((step) => (
                 <div
                   key={step.id}
@@ -373,7 +373,7 @@ export function OverviewView({
             <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
               Infrastructure &amp; Inventory
             </h2>
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricCard
                 label="Total Accounts"
                 value={totalAccounts}
@@ -413,7 +413,7 @@ export function OverviewView({
             <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
               Deployment Pipeline
             </h2>
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricCard
                 label="Successful Deployments"
                 value={successfulDeployments}
@@ -452,7 +452,7 @@ export function OverviewView({
       )}
 
       {/* Real-Data Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
         <ChartCard
           title="Account Connectivity & Auth"
           subtitle={`${accounts.length} configured account(s)`}
@@ -513,7 +513,7 @@ export function OverviewView({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
             Quick Actions
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
             <Card
               variant="orange"
               padding="sm"
@@ -834,12 +834,12 @@ export function OverviewView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]/80 text-xs font-medium text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-4">Account Name</th>
+                  <th className="py-2.5 px-3 sm:py-3 sm:px-4">Account Name</th>
                   <th className="hidden lg:table-cell py-3 px-4">Account ID</th>
                   <th className="hidden md:table-cell py-3 px-4">Auth Type</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-2.5 px-3 sm:py-3 sm:px-4">Status</th>
                   <th className="hidden sm:table-cell py-3 px-4">Last Sync</th>
-                  <th className="py-3 px-4 text-right">Workers</th>
+                  <th className="py-2.5 px-3 sm:py-3 sm:px-4 text-right">Workers</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
@@ -849,7 +849,7 @@ export function OverviewView({
                     onClick={() => onNavigate('accounts')}
                     className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors cursor-pointer"
                   >
-                    <td className="py-3 px-4 min-w-0">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4 min-w-0">
                       <div className="font-semibold text-stone-900 dark:text-white truncate">
                         {acct.alias ? `${acct.alias} · ${acct.accountName}` : acct.accountName}
                       </div>
@@ -863,13 +863,13 @@ export function OverviewView({
                     <td className="hidden md:table-cell py-3 px-4 text-stone-600 dark:text-stone-300 whitespace-nowrap">
                       {acct.authType === 'api_token' ? 'API Token' : 'OAuth 2.0'}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4">
                       <StatusIndicator status={acct.status} />
                     </td>
                     <td className="hidden sm:table-cell py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
                       {formatRelativeTime(acct.lastSyncedAt)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-white">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-white">
                       {acct.workerCount}
                     </td>
                   </tr>
@@ -913,10 +913,10 @@ export function OverviewView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]/80 text-xs font-medium text-stone-500 dark:text-stone-400">
-                  <th className="py-3 px-4">Project / Script</th>
+                  <th className="py-2.5 px-3 sm:py-3 sm:px-4">Project / Script</th>
                   <th className="hidden md:table-cell py-3 px-4">Target Account</th>
                   <th className="hidden lg:table-cell py-3 px-4">Mode</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-2.5 px-3 sm:py-3 sm:px-4">Status</th>
                   <th className="hidden sm:table-cell py-3 px-4 text-right">Duration</th>
                   <th className="hidden sm:table-cell py-3 px-4 text-right">Queued</th>
                 </tr>
@@ -928,7 +928,7 @@ export function OverviewView({
                     onClick={() => onNavigate('deployments')}
                     className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors cursor-pointer"
                   >
-                    <td className="py-3 px-4 min-w-0">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4 min-w-0">
                       <div className="font-semibold text-stone-900 dark:text-white truncate">
                         {job.target_script_name}
                       </div>
@@ -945,7 +945,7 @@ export function OverviewView({
                     <td className="hidden lg:table-cell py-3 px-4 font-mono text-stone-600 dark:text-stone-400 whitespace-nowrap">
                       {job.mode}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4">
                       <StatusIndicator status={job.status} />
                     </td>
                     <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400 whitespace-nowrap">

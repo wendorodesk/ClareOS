@@ -53,8 +53,10 @@ export function BrandMark({ size = 'md', className = '' }: BrandMarkProps) {
 }
 
 interface BrandWordmarkProps {
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'sidebar';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'sidebar' | 'mobile-header' | 'mobile-drawer';
   className?: string;
+  lightLogoClassName?: string;
+  darkLogoClassName?: string;
 }
 
 const LIGHT_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>, string> = {
@@ -62,7 +64,9 @@ const LIGHT_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']
   sm: 'h-7 w-auto',
   md: 'h-9 sm:h-10 w-auto',
   lg: 'h-10 sm:h-12 w-auto',
-  sidebar: 'w-[164px] h-[45px]',
+  sidebar: 'h-[44px] w-auto max-w-[176px]',
+  'mobile-header': 'h-8 sm:h-9 w-auto max-w-[148px] sm:max-w-[180px]',
+  'mobile-drawer': 'h-10 w-auto max-w-[190px]',
 };
 
 const DARK_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>, string> = {
@@ -70,14 +74,24 @@ const DARK_WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandWordmarkProps['size']>
   sm: 'h-8 w-auto',
   md: 'h-11 sm:h-12 w-auto',
   lg: 'h-12 sm:h-14 w-auto',
-  sidebar: 'w-[164px] h-[52px]',
+  sidebar: 'h-[56px] w-auto max-w-[178px]',
+  'mobile-header': 'h-[40px] sm:h-[44px] w-auto max-w-[152px] sm:max-w-[184px] -my-1',
+  'mobile-drawer': 'h-[50px] w-auto max-w-[195px]',
 };
 
-export function BrandWordmark({ size = 'md', className = '' }: BrandWordmarkProps) {
+export function BrandWordmark({
+  size = 'md',
+  className = '',
+  lightLogoClassName,
+  darkLogoClassName,
+}: BrandWordmarkProps) {
   const [lightFailed, setLightFailed] = useState(false);
   const [darkFailed, setDarkFailed] = useState(false);
 
-  const fallbackMarkSize = size === 'xs' || size === 'sm' || size === 'sidebar' ? 'sm' : 'md';
+  const fallbackMarkSize =
+    size === 'xs' || size === 'sm' || size === 'sidebar' || size === 'mobile-header' || size === 'mobile-drawer'
+      ? 'sm'
+      : 'md';
 
   if (lightFailed && darkFailed) {
     return (
@@ -98,7 +112,7 @@ export function BrandWordmark({ size = 'md', className = '' }: BrandWordmarkProp
           height={262}
           referrerPolicy="no-referrer"
           onError={() => setLightFailed(true)}
-          className={`${LIGHT_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent block dark:hidden`}
+          className={`${lightLogoClassName ?? LIGHT_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent block dark:hidden`}
         />
       ) : (
         <span className="inline-flex dark:hidden items-center gap-2">
@@ -115,7 +129,7 @@ export function BrandWordmark({ size = 'md', className = '' }: BrandWordmarkProp
           height={724}
           referrerPolicy="no-referrer"
           onError={() => setDarkFailed(true)}
-          className={`${DARK_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent hidden dark:block`}
+          className={`${darkLogoClassName ?? DARK_WORDMARK_SIZE_CLASSES[size]} object-contain shrink-0 select-none bg-transparent hidden dark:block`}
         />
       ) : (
         <span className="hidden dark:inline-flex items-center gap-2">

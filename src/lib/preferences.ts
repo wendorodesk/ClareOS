@@ -79,3 +79,44 @@ export function setOnboardingDismissed(dismissed: boolean, orgId?: string): void
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(`wm_onboarding_dismissed:${getPrefsScope(orgId)}`, String(dismissed));
 }
+
+const COLLAPSED_SECTIONS_KEY = 'wm_collapsed_sections';
+const TABLET_RAIL_COLLAPSED_KEY = 'wm_tablet_rail_collapsed';
+
+export function loadCollapsedSections(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_SECTIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, boolean>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveCollapsedSections(sections: Record<string, boolean>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(sections));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getSavedTabletRailCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(TABLET_RAIL_COLLAPSED_KEY) === 'true';
+}
+
+export function saveTabletRailCollapsed(collapsed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TABLET_RAIL_COLLAPSED_KEY, String(collapsed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+

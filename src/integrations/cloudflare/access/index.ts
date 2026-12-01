@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
+import { putKvWithValidatedTtl } from '../../../proxy-worker/kv-ttl';
 import type { AppVariables, WorkerEnv } from '../../../worker/types';
 import { createCloudflareSdk, cloudflareJsonRequest, collectPaginated } from '../client';
 import { CloudflareApiException, normalizeCloudflareError } from '../errors';
@@ -91,11 +92,13 @@ async function fetchAccessJwks(
 
   memoryJwksCache.set(normalized, { keys, fetchedAt: nowMs });
   if (env?.APP_KV) {
-    await env.APP_KV
-      .put(cacheKey, JSON.stringify({ keys, fetchedAt: nowMs }), {
-        expirationTtl: JWKS_CACHE_TTL_SECONDS,
-      })
-      .catch(() => undefined);
+    await putKvWithValidatedTtl(
+      env.APP_KV,
+      cacheKey,
+      JSON.stringify({ keys, fetchedAt: nowMs }),
+      JWKS_CACHE_TTL_SECONDS,
+      `Cloudflare Access JWKS (${normalized})`
+    ).catch(() => undefined);
   }
 
   return keys;

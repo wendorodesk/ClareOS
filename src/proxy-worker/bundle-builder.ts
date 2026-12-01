@@ -650,7 +650,11 @@ async function _enforceGatewayPolicy(request, hostname, policy, kv, correlationI
         if (current >= limit) {
           throw new ProxyError('RATE_LIMIT_EXCEEDED', 'Rate limit of ' + limit + ' req/min exceeded for ' + hostname + '.', 429);
         }
-        await kv.put(rlKey, String(current + 1), { expirationTtl: 65 });
+        const rlTtl = 65;
+        if (!Number.isFinite(rlTtl) || Math.floor(rlTtl) < 60) {
+          throw new Error('Invalid KV expiration_ttl: must be at least 60 seconds');
+        }
+        await kv.put(rlKey, String(current + 1), { expirationTtl: Math.floor(rlTtl) });
         rateLimitRemaining = Math.max(0, limit - current - 1);
         rateLimitMode = 'kv-non-atomic';
         rateLimitWarning = 'Non-atomic KV rate-limit fallback active; bind RATE_LIMITER_DO for strict atomic limits.';

@@ -6,18 +6,35 @@ ClareOS includes two built-in second-factor / passwordless mechanisms under **Se
 
 ## TOTP Two-Factor Authentication
 
-ClareOS implements **RFC 6238** HMAC-SHA1 6-digit codes with a 30-second step (`windowSteps = 1`, accepting ±1 step for clock skew).
+ClareOS implements **RFC 6238** TOTP verification compatible with **Google Authenticator**, **Microsoft Authenticator**, **1Password**, and **Bitwarden Authenticator**.
 
-### Setup & Activation
-1. Navigate to **Security & Identity** -> **Multi-Factor Authentication (TOTP)**.
-2. Click **Initialize TOTP Setup** (`POST /api/auth/mfa/setup`).
-   - Requires verified email (`sensitive` policy mode).
-   - Stores your Base32 secret encrypted with AES-256-GCM temporarily in `APP_KV` under `mfa_pending:<userId>` for **10 minutes** (`600s` TTL).
-3. Scan or paste the `otpauth://totp/ClareOS:...` URI or Base32 secret into 1Password, Google Authenticator, Authy, or Bitwarden.
-4. Enter the 6-digit code and click **Enable MFA** (`POST /api/auth/mfa/enable`).
-   - ClareOS encrypts the secret permanently into `users.mfa_secret_encrypted` / `mfa_secret_iv`, upgrades your current session to `mfa_verified = 1`, and generates **8 single-use recovery codes** formatted as `XXXXX-XXXXX`.
+### Supported TOTP Parameters
 
-> **Critical**: Recovery codes are hashed with SHA-256 into `totp_recovery_codes` and displayed **only once**. Store them in a secure password manager or offline vault immediately.
+| Parameter | Value |
+| --- | --- |
+| URI Format | `otpauth://totp/<Issuer>:<AccountEmail>?secret=<Base32>&issuer=ClareOS&algorithm=SHA1&digits=6&period=30` |
+| Issuer | `ClareOS` |
+| Algorithm | `SHA1` |
+| Digits | `6` |
+| Period | `30` seconds (`windowSteps = 1`, accepting ±1 step for minor clock skew) |
+| Secret Encoding | RFC 4648 Base32 (160-bit random key) |
+
+### Setup & Activation (QR Code or Manual Key)
+1. Navigate to **Security Center & Identity** (`IdentitySecurityView`) -> **Authenticator App (TOTP MFA)**.
+2. Click **Enable Authenticator App** (`POST /api/auth/mfa/setup`).
+   - Requires a verified email address (`sensitive` policy mode).
+   - Generates a fresh Base32 secret, encrypts it with AES-256-GCM, and stores it temporarily in `APP_KV` under `mfa_pending:<userId>` for **10 minutes** (`600s` TTL).
+   - Displays a locally generated QR code encoding the full `otpauth://totp/ClareOS:...` provisioning URI with a literal `:` issuer/account separator.
+3. **Scan the QR Code** in Google Authenticator, Microsoft Authenticator, 1Password, or Bitwarden Authenticator:
+   - Open your authenticator application and choose **Scan a QR code**.
+   - Point your camera (or password manager extension) at the displayed QR code.
+4. **Or Enter the Secret Manually**:
+   - If you cannot scan the QR code, click **Copy Secret** to copy the Base32 setup key (or **Copy Provisioning URI** to copy the full `otpauth://` URI) and select **Enter a setup key / manual entry** in your authenticator app with type **Time-based (TOTP)**, **6 digits**, **30 seconds**, and **SHA1**.
+5. Enter the current **6-digit verification code** shown by your authenticator app and click **Verify & Enable MFA** (`POST /api/auth/mfa/enable`).
+   - MFA activates **only after** server-side verification succeeds.
+   - ClareOS encrypts the secret into `users.mfa_secret_encrypted` / `mfa_secret_iv`, upgrades your current session to `mfa_verified = 1`, and generates **8 single-use recovery codes** formatted as `XXXXX-XXXXX`.
+
+> **Critical**: Recovery codes are hashed with SHA-256 into `totp_recovery_codes` and displayed **only once**. Store them in a secure password manager or offline vault immediately. Temporary setup secrets are kept only in React component state during enrollment and are cleared on cancellation, expiration, or completion.
 
 ### Sign-In Behavior & Anti-Replay When MFA Is Enabled
 When `mfa_enabled = 1`, password login and Social SSO issue a restricted session (`mfa_verified = 0`). All endpoints except `mfa/verify`, `auth/me`, and `logout` return HTTP `403` (`{ mfaRequired: true }`) until you submit either a valid 6-digit TOTP code or one unused `XXXXX-XXXXX` recovery code to `POST /api/auth/mfa/verify`. On verification, ClareOS revokes the pre-MFA session and issues a new upgraded session.
@@ -27,6 +44,12 @@ To prevent same-window replay attacks across concurrent or sequential requests, 
 ### Regenerating Recovery Codes or Disabling MFA
 - **Regenerate Recovery Codes**: Requires a current 6-digit TOTP code (`POST /api/auth/mfa/recovery-codes/regenerate`), which replaces all prior recovery codes.
 - **Disable MFA**: Requires **both** your account password and a live 6-digit TOTP code (`POST /api/auth/mfa/disable`).
+
+### Authenticator Enrollment Troubleshooting
+- **QR code does not scan or app rejects the URI**: Confirm your authenticator app is updated, increase screen brightness, or use **Copy Secret** for manual Base32 entry.
+- **Verification code rejected (`Invalid TOTP verification code`)**: Ensure your device clock is synchronized automatically via network time (NTP). TOTP codes rotate every 30 seconds and allow ±1 step (30s) of clock skew.
+- **Pending enrollment expired**: Setup secrets expire after **10 minutes**. Click **Cancel** and then **Enable Authenticator App** to generate a fresh secret and QR code (previous unverified secrets are never reused).
+- **Email verification required**: Unverified accounts must verify their primary email address before initializing TOTP MFA enrollment.
 
 ---
 

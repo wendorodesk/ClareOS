@@ -475,10 +475,24 @@ export function generateTotpSecret(): string {
   return toBase32(randomBytes(20));
 }
 
-export function buildTotpUri(secret: string, email: string, issuer = 'ClareOS'): string {
-  const label = encodeURIComponent(`${issuer}:${email}`);
-  const iss = encodeURIComponent(issuer);
-  return `otpauth://totp/${label}?secret=${secret}&issuer=${iss}&algorithm=SHA1&digits=6&period=30`;
+export function buildTotpUri(
+  secret: string,
+  email: string,
+  issuer = 'ClareOS'
+): string {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(normalizedEmail)}`;
+
+  const params = new URLSearchParams({
+    secret,
+    issuer,
+    algorithm: 'SHA1',
+    digits: '6',
+    period: '30',
+  });
+
+  return `otpauth://totp/${label}?${params.toString()}`;
 }
 
 export async function generateTotpCode(secretBase32: string, timestampMs = Date.now(), stepSeconds = 30): Promise<string> {

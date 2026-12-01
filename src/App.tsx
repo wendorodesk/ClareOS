@@ -10,7 +10,7 @@ import { IdentitySecurityView } from './components/IdentitySecurityView';
 import { LandingView } from './components/LandingView';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { MobileBottomNavbar, MobileTabletHeader } from './components/layout/MobileTabletNav';
-import { ALL_NAV_ITEMS, type NavTab, type PaletteEntry } from './components/layout/navigation';
+import { ALL_NAV_ITEMS, NAV_SECTIONS, type NavTab, type PaletteEntry } from './components/layout/navigation';
 import { NotificationDrawer } from './components/layout/NotificationDrawer';
 import { WorkspaceSidebar } from './components/layout/SidebarNav';
 import { MonitoringView, SettingsView, TeamView } from './components/MonitoringAndTeamView';
@@ -32,12 +32,16 @@ import {
 } from './lib/email-verification';
 import {
   getSavedSidebarMode,
+  getSavedTabletRailCollapsed,
   isOnboardingDismissed,
+  loadCollapsedSections,
   loadFavorites,
   loadRecentItems,
+  saveCollapsedSections,
   saveFavorites,
   saveRecentItems,
   saveSidebarMode,
+  saveTabletRailCollapsed,
   setOnboardingDismissed as persistOnboardingDismissed,
   type SavedWorkspaceItem,
   type SidebarMode,
@@ -87,7 +91,10 @@ function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>(() => getSavedSidebarMode());
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [tabletRailCollapsed, setTabletRailCollapsed] = useState<boolean>(() => getSavedTabletRailCollapsed());
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() =>
+    loadCollapsedSections()
+  );
 
   // Favorites, Recent & Onboarding
   const [favorites, setFavorites] = useState<SavedWorkspaceItem[]>([]);
@@ -806,7 +813,28 @@ function AppShell() {
   };
 
   const toggleSection = (sectionId: string) => {
-    setCollapsedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [sectionId]: !prev[sectionId] };
+      saveCollapsedSections(next);
+      return next;
+    });
+  };
+
+  const setAllSectionsCollapsed = (collapsed: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const section of NAV_SECTIONS) {
+      next[section.id] = collapsed;
+    }
+    setCollapsedSections(next);
+    saveCollapsedSections(next);
+  };
+
+  const toggleTabletRail = () => {
+    setTabletRailCollapsed((prev) => {
+      const next = !prev;
+      saveTabletRailCollapsed(next);
+      return next;
+    });
   };
 
   const getNavItemCount = (id: NavTab): number | null => {
@@ -890,6 +918,7 @@ function AppShell() {
         switchingOrg={switchingOrg}
         sidebarMode={sidebarMode}
         mobileMenuOpen={mobileMenuOpen}
+        tabletRailCollapsed={tabletRailCollapsed}
         activeTab={activeTab}
         activeDocPath={activeDocPath}
         favorites={favorites}
@@ -898,7 +927,9 @@ function AppShell() {
         themePreference={themePreference}
         getNavItemCount={getNavItemCount}
         onUpdateSidebarMode={updateSidebarMode}
+        onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onCloseMobileMenu={() => setMobileMenuOpen(false)}
+        onToggleTabletRail={toggleTabletRail}
         onOpenPalette={() => {
           setPaletteOpen(true);
           setPaletteQuery('');
@@ -910,6 +941,7 @@ function AppShell() {
         }}
         onSwitchOrg={handleSwitchOrg}
         onToggleSection={toggleSection}
+        onSetAllSectionsCollapsed={setAllSectionsCollapsed}
         onNavigateTab={navigateToTab}
         onOpenDoc={(path) => openDoc(path)}
         onToggleFavorite={toggleFavorite}
@@ -969,7 +1001,8 @@ function AppShell() {
           activeTab={activeTab}
           activeNotificationCount={activeNotifications.length}
           themePreference={themePreference}
-          getNavItemCount={getNavItemCount}
+          tabletRailCollapsed={tabletRailCollapsed}
+          onToggleTabletRail={toggleTabletRail}
           onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenPalette={() => {
             setPaletteOpen(true);
@@ -986,7 +1019,7 @@ function AppShell() {
           onChangeTheme={setThemePreference}
         />
 
-        <main className={`flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-6 sm:pb-24 md:pb-8 w-full mx-auto space-y-6 ${isSidebarHidden ? 'max-w-[1440px]' : 'max-w-7xl'}`}>
+        <main className={`flex-1 px-3.5 pt-4 pb-20 sm:px-5 sm:pt-5 sm:pb-20 md:px-6 md:pb-8 w-full mx-auto space-y-4 sm:space-y-6 ${isSidebarHidden ? 'max-w-[1440px]' : 'max-w-7xl'}`}>
           {emailVerifyStatus && (
             <FeedbackBanner
               variant={

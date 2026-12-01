@@ -1,3 +1,4 @@
+import { validateKvExpirationTtl } from '../proxy-worker/kv-ttl';
 import { redactSecrets } from './crypto';
 
 export const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
@@ -1013,7 +1014,11 @@ export class CloudflareApiClient {
     value: string,
     expirationTtl?: number
   ): Promise<void> {
-    const qs = expirationTtl ? `?expiration_ttl=${Math.max(60, Math.floor(expirationTtl))}` : '';
+    const validatedTtl =
+      expirationTtl !== undefined
+        ? validateKvExpirationTtl(expirationTtl, `Cloudflare KV key "${keyName}"`)
+        : undefined;
+    const qs = validatedTtl !== undefined ? `?expiration_ttl=${validatedTtl}` : '';
     const url = `${CLOUDFLARE_API_BASE}/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}/values/${encodeURIComponent(keyName)}${qs}`;
     const response = await this.fetchFn(url, {
       method: 'PUT',
@@ -1024,7 +1029,11 @@ export class CloudflareApiClient {
       body: value,
     });
     if (!response.ok) {
-      throw new CloudflareApiException(`Failed to write KV key "${keyName}" (HTTP ${response.status})`, response.status);
+      const detail = await response.text().catch(() => '');
+      throw new CloudflareApiException(
+        `Failed to write KV key "${keyName}" (HTTP ${response.status})${detail ? `: ${redactSecrets(detail.slice(0, 300))}` : ''}`,
+        response.status
+      );
     }
   }
 

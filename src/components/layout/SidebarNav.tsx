@@ -18,7 +18,7 @@ import type { ThemePreference } from '../../lib/theme';
 import type { AuthUser, OrganizationMembership } from '../../types/api';
 import { BrandMark, BrandWordmark } from '../ui/BrandMark';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
-import { MobileTabletDrawer } from './MobileTabletNav';
+import { MobileTabletDrawer, TabletSidebarRail } from './MobileTabletNav';
 import { getInitials, NAV_SECTIONS, type NavTab } from './navigation';
 
 interface SidebarNavItemsProps {
@@ -212,6 +212,7 @@ interface WorkspaceSidebarProps {
   switchingOrg: boolean;
   sidebarMode: SidebarMode;
   mobileMenuOpen: boolean;
+  tabletRailCollapsed: boolean;
   activeTab: NavTab;
   activeDocPath: string;
   favorites: SavedWorkspaceItem[];
@@ -220,11 +221,14 @@ interface WorkspaceSidebarProps {
   themePreference: ThemePreference;
   getNavItemCount: (id: NavTab) => number | null;
   onUpdateSidebarMode: (next: SidebarMode) => void;
+  onOpenMobileMenu: () => void;
   onCloseMobileMenu: () => void;
+  onToggleTabletRail: () => void;
   onOpenPalette: () => void;
   onOpenNotifications: () => void;
   onSwitchOrg: (organizationId: string) => void;
   onToggleSection: (sectionId: string) => void;
+  onSetAllSectionsCollapsed: (collapsed: boolean) => void;
   onNavigateTab: (tab: NavTab) => void;
   onOpenDoc: (docPath: string) => void;
   onToggleFavorite: (entry: Omit<SavedWorkspaceItem, 'timestamp'>) => void;
@@ -238,6 +242,7 @@ export function WorkspaceSidebar({
   switchingOrg,
   sidebarMode,
   mobileMenuOpen,
+  tabletRailCollapsed,
   activeTab,
   activeDocPath,
   favorites,
@@ -246,11 +251,14 @@ export function WorkspaceSidebar({
   themePreference,
   getNavItemCount,
   onUpdateSidebarMode,
+  onOpenMobileMenu,
   onCloseMobileMenu,
+  onToggleTabletRail,
   onOpenPalette,
   onOpenNotifications,
   onSwitchOrg,
   onToggleSection,
+  onSetAllSectionsCollapsed,
   onNavigateTab,
   onOpenDoc,
   onToggleFavorite,
@@ -271,34 +279,34 @@ export function WorkspaceSidebar({
           }`}
         >
           <div
-            className={`h-14 [@media(max-height:640px)]:h-12 border-b border-stone-200/90 dark:border-[#35241a] flex items-center shrink-0 ${
-              isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+            className={`relative h-16 [@media(max-height:640px)]:h-14 border-b border-stone-200/90 dark:border-[#35241a] flex items-center shrink-0 ${
+              isSidebarCollapsed ? 'justify-center px-2' : 'justify-center px-10'
             }`}
           >
             <button
               type="button"
               onClick={() => onNavigateTab('overview')}
               aria-label="ClareOS Overview"
-              className="flex items-center gap-2.5 min-w-0 text-left"
+              className="flex items-center justify-center min-w-0"
             >
               {isSidebarCollapsed ? <BrandMark size="sm" /> : <BrandWordmark size="sidebar" />}
             </button>
 
             {!isSidebarCollapsed && (
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => onUpdateSidebarMode('collapsed')}
                   aria-label="Collapse sidebar to icons"
-                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13] transition-colors"
+                  className="p-1 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13] transition-colors"
                 >
-                  <PanelLeftClose className="w-4 h-4" />
+                  <PanelLeftClose className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onUpdateSidebarMode('hidden')}
                   aria-label="Hide sidebar"
-                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13] transition-colors"
+                  className="p-1 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13] transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -537,6 +545,21 @@ export function WorkspaceSidebar({
         </aside>
       )}
 
+      <TabletSidebarRail
+        user={user}
+        activeTab={activeTab}
+        activeNotificationCount={activeNotificationCount}
+        themePreference={themePreference}
+        collapsed={tabletRailCollapsed}
+        onExpandMenu={onOpenMobileMenu}
+        onCollapseRail={onToggleTabletRail}
+        onOpenPalette={onOpenPalette}
+        onOpenNotifications={onOpenNotifications}
+        onNavigateTab={onNavigateTab}
+        onChangeTheme={onChangeTheme}
+        onLogout={onLogout}
+      />
+
       <MobileTabletDrawer
         open={mobileMenuOpen}
         user={user}
@@ -545,6 +568,7 @@ export function WorkspaceSidebar({
         activeTab={activeTab}
         activeDocPath={activeDocPath}
         favorites={favorites}
+        collapsedSections={collapsedSections}
         activeNotificationCount={activeNotificationCount}
         themePreference={themePreference}
         getNavItemCount={getNavItemCount}
@@ -552,8 +576,11 @@ export function WorkspaceSidebar({
         onOpenPalette={onOpenPalette}
         onOpenNotifications={onOpenNotifications}
         onSwitchOrg={onSwitchOrg}
+        onToggleSection={onToggleSection}
+        onSetAllSectionsCollapsed={onSetAllSectionsCollapsed}
         onNavigateTab={onNavigateTab}
         onOpenDoc={onOpenDoc}
+        onToggleFavorite={onToggleFavorite}
         onChangeTheme={onChangeTheme}
         onLogout={onLogout}
       />

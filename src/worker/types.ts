@@ -253,6 +253,9 @@ export interface WorkerEnv {
   REQUIRE_EMAIL_VERIFICATION?: string;
   AUTH_LOGIN_HISTORY_RETENTION_DAYS?: string;
   PROXY_STRICT_RATE_LIMIT?: string;
+  PROXY_CACHE_REFRESH_SECONDS?: string | number;
+  PROXY_CACHE_TTL_SECONDS?: string | number;
+  PROXY_TOMBSTONE_TTL_SECONDS?: string | number;
   RATE_LIMIT_STRICT?: string;
   CSP_FRAME_ANCESTORS?: string;
   RESEND_API_KEY?: string;

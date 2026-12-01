@@ -585,7 +585,7 @@ export function ResourcesView({
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
             <MetricCard
               variant="orange"
               icon={Database}
