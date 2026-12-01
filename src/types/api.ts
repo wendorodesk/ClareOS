@@ -1400,5 +1400,319 @@ export interface AiWorkflowProposalItem {
   executedAt: string | null;
 }
 
+export type WranglerFormat = 'toml' | 'jsonc';
+
+export interface WranglerRouteConfig {
+  pattern: string;
+  zone_name?: string;
+  zone_id?: string;
+  custom_domain?: boolean;
+}
+
+export interface WranglerD1Binding {
+  binding: string;
+  database_name?: string;
+  database_id?: string;
+  preview_database_id?: string;
+}
+
+export interface WranglerKvBinding {
+  binding: string;
+  id?: string;
+  preview_id?: string;
+}
+
+export interface WranglerR2Binding {
+  binding: string;
+  bucket_name?: string;
+  preview_bucket_name?: string;
+}
+
+export interface WranglerDoBinding {
+  name: string;
+  class_name: string;
+  script_name?: string;
+  environment?: string;
+}
+
+export interface WranglerDoMigration {
+  tag: string;
+  new_classes?: string[];
+  new_sqlite_classes?: string[];
+  renamed_classes?: Array<{ from: string; to: string }>;
+  deleted_classes?: string[];
+}
+
+export interface WranglerQueueProducer {
+  binding: string;
+  queue: string;
+  delivery_delay?: number;
+}
+
+export interface WranglerQueueConsumer {
+  queue: string;
+  max_batch_size?: number;
+  max_batch_timeout?: number;
+  max_retries?: number;
+  dead_letter_queue?: string;
+  retry_delay?: number;
+}
+
+export interface WranglerServiceBinding {
+  binding: string;
+  service: string;
+  environment?: string;
+}
+
+export interface WranglerBuildConfig {
+  command?: string;
+  cwd?: string;
+  watch_dir?: string | string[];
+}
+
+export interface WranglerAssetsConfig {
+  directory?: string;
+  binding?: string;
+  html_handling?: string;
+  not_found_handling?: string;
+  run_worker_first?: boolean | string[];
+}
+
+export interface NormalizedWranglerConfig {
+  format: WranglerFormat;
+  name: string | null;
+  main: string | null;
+  compatibility_date: string | null;
+  compatibility_flags: string[];
+  observability_enabled: boolean | null;
+  account_id: string | null;
+  routes: WranglerRouteConfig[];
+  custom_domains: string[];
+  d1_databases: WranglerD1Binding[];
+  kv_namespaces: WranglerKvBinding[];
+  r2_buckets: WranglerR2Binding[];
+  durable_objects: WranglerDoBinding[];
+  migrations: WranglerDoMigration[];
+  queues_producers: WranglerQueueProducer[];
+  queues_consumers: WranglerQueueConsumer[];
+  services: WranglerServiceBinding[];
+  vars: Record<string, string>;
+  secret_names: string[];
+  build: WranglerBuildConfig | null;
+  assets: WranglerAssetsConfig | null;
+  environments: Record<string, unknown>;
+  preservedUnknown: Record<string, unknown>;
+}
+
+export interface WranglerValidationIssue {
+  severity: 'error' | 'warning';
+  path: string;
+  title: string;
+  message: string;
+  suggestion?: string;
+}
+
+export interface WranglerValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  issues: WranglerValidationIssue[];
+}
+
+export interface WranglerDiffSummary {
+  changed: boolean;
+  addedLines: number;
+  removedLines: number;
+  hunks: Array<{ type: 'context' | 'add' | 'remove'; text: string }>;
+}
+
+export interface WranglerFieldSupportEntry {
+  field: string;
+  label: string;
+  parsed: boolean;
+  validated: boolean;
+  persisted: boolean;
+  deploymentBehavior: 'applied_on_upload' | 'explicit_sync' | 'build_runner_or_cli' | 'saved_only';
+  note: string;
+}
+
+export interface BindingDiagnosticItem {
+  bindingId: string | null;
+  bindingName: string;
+  bindingType: string;
+  environmentName: string;
+  cloudflareAccountId: string | null;
+  resourceId: string | null;
+  status: 'valid' | 'unlinked' | 'missing_resource' | 'duplicate' | 'warning';
+  message: string;
+  suggestion?: string;
+}
+
+export interface DiscoveredAccountResources {
+  account: { id: string; accountName: string; cfAccountId: string };
+  d1: Array<{ uuid: string; name: string; version?: string; created_at?: string }>;
+  kv: Array<{ id: string; title: string }>;
+  r2: Array<{ name: string; creation_date?: string; location?: string }>;
+  queues: Array<{ queue_id: string; queue_name: string }>;
+  durableObjects: Array<{ id: string; name: string; script?: string; class?: string; use_sqlite?: boolean }>;
+  workers: Array<{ id: string; modified_on?: string }>;
+  zones: Array<{ id: string; name: string; status: string }>;
+  customDomains: Array<{ id?: string; hostname?: string; service?: string; zone_name?: string }>;
+  permissionProbe: unknown;
+  discoveryErrors: Record<string, string>;
+}
+
+export interface ProvisioningSelectionOverride {
+  action: 'use_existing' | 'create_new' | 'skip';
+  selectedResourceId?: string;
+  desiredName?: string;
+}
+
+export interface ProvisioningResourceItem {
+  bindingName: string;
+  bindingType:
+    | 'd1'
+    | 'kv_namespace'
+    | 'r2_bucket'
+    | 'queue'
+    | 'secret_text'
+    | 'plain_text'
+    | 'durable_object_namespace'
+    | 'service';
+  status: 'existing' | 'missing_to_create' | 'manual_action_required' | 'skipped';
+  actionSelected?: 'use_existing' | 'create_new' | 'skip';
+  desiredName: string;
+  resolvedResourceId: string | null;
+  resolvedResourceName: string | null;
+  reason: string;
+  availableOptions?: Array<{ id: string; name: string }>;
+}
+
+export interface AccountProvisioningPlan {
+  cloudflareAccountId: string;
+  cfAccountId: string;
+  accountName: string;
+  targetScriptName: string;
+  environmentName: string;
+  permissionProbe: unknown;
+  missingPermissions: Array<{ service: string; label: string; state: string }>;
+  items: ProvisioningResourceItem[];
+  missingCount: number;
+}
+
+export interface ProvisioningVerificationEntry {
+  bindingName: string;
+  bindingType: string;
+  resourceId: string;
+  resourceName: string;
+  verified: boolean;
+  verificationMethod: string;
+  detail: string;
+}
+
+export interface BuildManifestInspection {
+  hasPackageJson: boolean;
+  packageName: string | null;
+  packageManager: 'npm' | 'pnpm' | 'yarn' | 'bun' | 'unknown';
+  lockfileDetected: string | null;
+  scripts: Record<string, string>;
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  configuredBuildCommand: string | null;
+  suggestedBuildCommand: string | null;
+  configuredCwd: string | null;
+  configuredAssetsDirectory: string | null;
+  hasTypeScriptConfig: boolean;
+  requiresExternalBuild: boolean;
+  readiness: 'ready_pre_built' | 'needs_runner' | 'runner_ready';
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface BuildRunnerPublicConfig {
+  configured: boolean;
+  runnerType: 'external_webhook' | 'github_actions' | null;
+  webhookUrl: string | null;
+  githubRepo: string | null;
+  githubWorkflowId: string | null;
+  githubRef: string | null;
+  tokenConfigured: boolean;
+  updatedAt: string | null;
+}
+
+export interface BuildRunRecord {
+  id: string;
+  projectId: string;
+  environmentName: string;
+  runnerType: 'external_webhook' | 'github_actions' | 'none';
+  status: 'planned' | 'approved' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'runner_unavailable';
+  packageManager: string | null;
+  buildCommand: string | null;
+  outputDirectory: string | null;
+  detectedScripts: Record<string, string>;
+  plan: Record<string, unknown>;
+  logs: Array<{ timestamp: string; level: 'info' | 'warn' | 'error'; message: string }>;
+  externalRunId: string | null;
+  externalRunUrl: string | null;
+  errorMessage: string | null;
+  approvedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  timeoutAt: string | null;
+  createdAt: string;
+}
+
+export interface WranglerWorkspaceResponse {
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    mainModule: string;
+    compatibilityDate: string;
+  };
+  environmentName: string;
+  cloudflareAccountId: string | null;
+  normalized: NormalizedWranglerConfig;
+  renderedText: string;
+  renderedToml: string;
+  renderedJsonc: string;
+  validation: WranglerValidationResult;
+  syncState: {
+    status: 'saved_only' | 'deployed' | 'drift';
+    lastSavedAt: string | null;
+    lastDeployedAt: string | null;
+    savedVsDeployedDiff: WranglerDiffSummary | null;
+  };
+  dependencyDetection: {
+    referencedEnvBindings: string[];
+    cloudflareBuiltins: string[];
+    requiredCapabilities: string[];
+    missingDeclaredBindings: string[];
+    declaredBindings: Array<{ bindingName: string; bindingType: string; resourceId: string | null }>;
+    warnings: string[];
+  };
+  bindingDiagnostics: BindingDiagnosticItem[];
+  fieldSupportMatrix: WranglerFieldSupportEntry[];
+  manifest: BuildManifestInspection;
+  runnerConfig: BuildRunnerPublicConfig;
+  recentBuildRuns: BuildRunRecord[];
+  recentProvisioningRuns: Array<{
+    id: string;
+    cloudflareAccountId: string;
+    environmentName: string;
+    status: string;
+    results: Record<string, unknown>;
+    verifications: Record<string, unknown>;
+    createdAt: string;
+    completedAt: string | null;
+  }>;
+  repoConfigFiles: Array<{
+    filePath: string;
+    format: WranglerFormat;
+    sizeBytes: number;
+  }>;
+}
+
+
 
 

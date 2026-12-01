@@ -23,6 +23,7 @@ export const REQUIRED_MIGRATIONS = [
   '0019_phase2a_domain_management.sql',
   '0020_phase2b_security_center.sql',
   '0021_phase2c_ai_and_gateway.sql',
+  '0022_phase2d_wrangler_and_provisioning.sql',
 ] as const;
 
 const bootstrapPromises = new WeakMap<object, Promise<void>>();
@@ -1180,6 +1181,63 @@ const MIGRATION_0021_TABLES: string[] = [
     ON ai_proposed_changes(organization_id, created_at DESC)`,
 ];
 
+const MIGRATION_0022_TABLES: string[] = [
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_deploy_prov_runs_idem
+    ON deployment_provisioning_runs(organization_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS project_build_runners (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    runner_type TEXT NOT NULL CHECK (runner_type IN ('external_webhook', 'github_actions')),
+    webhook_url TEXT,
+    github_repo TEXT,
+    github_workflow_id TEXT,
+    github_ref TEXT,
+    encrypted_auth_token TEXT,
+    auth_token_iv TEXT,
+    key_version TEXT NOT NULL DEFAULT 'v1',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(organization_id, project_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_build_runners_org_proj
+    ON project_build_runners(organization_id, project_id)`,
+  `CREATE TABLE IF NOT EXISTS project_build_runs (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES worker_projects(id) ON DELETE CASCADE,
+    environment_name TEXT NOT NULL DEFAULT 'production',
+    runner_type TEXT NOT NULL CHECK (runner_type IN ('external_webhook', 'github_actions', 'none')),
+    status TEXT NOT NULL CHECK (
+      status IN ('planned', 'approved', 'queued', 'running', 'succeeded', 'failed', 'cancelled', 'runner_unavailable')
+    ) DEFAULT 'planned',
+    package_manager TEXT,
+    build_command TEXT,
+    output_directory TEXT,
+    detected_scripts_json TEXT NOT NULL DEFAULT '{}',
+    plan_json TEXT NOT NULL DEFAULT '{}',
+    logs_json TEXT NOT NULL DEFAULT '[]',
+    external_run_id TEXT,
+    external_run_url TEXT,
+    error_message TEXT,
+    idempotency_key TEXT,
+    approved_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    approved_at TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    timeout_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_build_runs_org_proj
+    ON project_build_runs(organization_id, project_id, created_at DESC)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_build_runs_idem
+    ON project_build_runs(organization_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL`,
+];
+
 async function ensureMigrationTrackingMetadata(db: D1DatabaseLike): Promise<void> {
   await db
     .prepare(
@@ -1665,6 +1723,26 @@ async function performBootstrap(
 
     await executeMigrationStep('0021_phase2c_ai_and_gateway.sql', MIGRATION_0021_TABLES, async () => {
       await runStatements(db, MIGRATION_0021_TABLES);
+    });
+
+    await executeMigrationStep('0022_phase2d_wrangler_and_provisioning.sql', MIGRATION_0022_TABLES, async () => {
+      await ensureColumnExists(db, 'worker_configurations', 'config_format', "config_format TEXT NOT NULL DEFAULT 'toml'");
+      await ensureColumnExists(db, 'worker_configurations', 'raw_config_text', 'raw_config_text TEXT');
+      await ensureColumnExists(db, 'worker_configurations', 'preserved_unknown_json', "preserved_unknown_json TEXT NOT NULL DEFAULT '{}'");
+      await ensureColumnExists(db, 'worker_configurations', 'durable_objects_json', "durable_objects_json TEXT NOT NULL DEFAULT '[]'");
+      await ensureColumnExists(db, 'worker_configurations', 'do_migrations_json', "do_migrations_json TEXT NOT NULL DEFAULT '[]'");
+      await ensureColumnExists(db, 'worker_configurations', 'queues_consumers_json', "queues_consumers_json TEXT NOT NULL DEFAULT '[]'");
+      await ensureColumnExists(db, 'worker_configurations', 'build_config_json', "build_config_json TEXT NOT NULL DEFAULT '{}'");
+      await ensureColumnExists(db, 'worker_configurations', 'assets_config_json', "assets_config_json TEXT NOT NULL DEFAULT '{}'");
+      await ensureColumnExists(db, 'worker_configurations', 'validation_json', "validation_json TEXT NOT NULL DEFAULT '{}'");
+      await ensureColumnExists(db, 'worker_configurations', 'last_saved_snapshot_json', 'last_saved_snapshot_json TEXT');
+      await ensureColumnExists(db, 'worker_configurations', 'last_deployed_snapshot_json', 'last_deployed_snapshot_json TEXT');
+      await ensureColumnExists(db, 'worker_configurations', 'last_deployed_at', 'last_deployed_at TEXT');
+      await ensureColumnExists(db, 'worker_configurations', 'sync_status', "sync_status TEXT NOT NULL DEFAULT 'saved_only'");
+      await ensureColumnExists(db, 'deployment_provisioning_runs', 'idempotency_key', 'idempotency_key TEXT');
+      await ensureColumnExists(db, 'deployment_provisioning_runs', 'verification_json', "verification_json TEXT NOT NULL DEFAULT '{}'");
+      await ensureColumnExists(db, 'deployment_provisioning_runs', 'selection_overrides_json', "selection_overrides_json TEXT NOT NULL DEFAULT '{}'");
+      await runStatements(db, MIGRATION_0022_TABLES);
     });
   } finally {
     await releaseMigrationLock(db, holderId);

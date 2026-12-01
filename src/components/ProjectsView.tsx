@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   Code2,
   FileCode2,
+  FileText,
   FolderPlus,
   GitBranch,
+  Hammer,
   Lock,
   Plus,
   Save,
@@ -27,6 +29,9 @@ import type {
   WorkerProject,
 } from '../types/api';
 import { DocHelpButton } from './DocsView';
+import { BuildLifecyclePanel } from './projects/BuildLifecyclePanel';
+import { ProvisioningAndBindingsPanel } from './projects/ProvisioningAndBindingsPanel';
+import { WranglerWorkspacePanel } from './projects/WranglerWorkspacePanel';
 
 const CodeEditor = lazy(() => import('./CodeEditor').then((m) => ({ default: m.CodeEditor })));
 import { Button } from './ui/Button';
@@ -68,7 +73,7 @@ export function ProjectsView({
   } | null>(null);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [editorText, setEditorText] = useState('');
-  const [subTab, setSubTab] = useState<'code' | 'bindings' | 'settings'>('code');
+  const [subTab, setSubTab] = useState<'code' | 'wrangler' | 'bindings' | 'builds' | 'settings'>('code');
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   // Pending switch/delete confirmation states
@@ -136,6 +141,10 @@ export function ProjectsView({
   const [approveBindingsOnDeploy, setApproveBindingsOnDeploy] = useState(true);
 
   const canModify = userPermissions ? userPermissions.includes('projects.write') : userRole !== 'viewer' && userRole !== 'operator';
+  const canWriteSecrets = userPermissions ? userPermissions.includes('projects.secrets') : userRole === 'org_admin' || userRole === 'super_admin' || userRole === 'developer';
+  const canProvision = userPermissions
+    ? userPermissions.includes('resources.write') && userPermissions.includes('projects.write')
+    : userRole === 'org_admin' || userRole === 'super_admin' || userRole === 'developer';
   const canDeploy = userPermissions ? userPermissions.includes('workers.deploy') : userRole !== 'viewer';
   const canDelete = userRole === 'org_admin' || userRole === 'super_admin';
   const canUseAi = userPermissions ? userPermissions.includes('ai.use') : userRole !== 'viewer';
@@ -728,7 +737,9 @@ export function ProjectsView({
                   onChange={setSubTab}
                   tabs={[
                     { id: 'code', label: 'Modules & Files', icon: FileCode2, badge: detail.files.length },
-                    { id: 'bindings', label: 'Bindings & Secrets', icon: Lock, badge: detail.bindings.length },
+                    { id: 'wrangler', label: 'Wrangler Config', icon: FileText },
+                    { id: 'bindings', label: 'Bindings & Provisioning', icon: Lock, badge: detail.bindings.length },
+                    { id: 'builds', label: 'Build Lifecycle', icon: Hammer },
                     { id: 'settings', label: 'Runtime Configuration', icon: Settings },
                   ]}
                 />
@@ -932,8 +943,30 @@ export function ProjectsView({
                 </div>
               )}
 
+              {subTab === 'wrangler' && (
+                <WranglerWorkspacePanel
+                  projectId={detail.project.id}
+                  accounts={accounts}
+                  canModify={canModify}
+                  canWriteSecrets={canWriteSecrets}
+                  onRefreshProject={() => loadProjectDetail(detail.project.id, activeFileId)}
+                  onNavigateToBindings={() => setSubTab('bindings')}
+                  onNavigateToDeploy={() => onNavigateToDeploy(detail.project.id)}
+                />
+              )}
+
               {subTab === 'bindings' && (
                 <div className="p-5 space-y-6">
+                  <ProvisioningAndBindingsPanel
+                    projectId={detail.project.id}
+                    projectSlug={detail.project.slug}
+                    accounts={accounts}
+                    bindings={detail.bindings}
+                    canModify={canModify}
+                    canWriteSecrets={canWriteSecrets}
+                    canProvision={canProvision}
+                    onRefreshProject={() => loadProjectDetail(detail.project.id, activeFileId)}
+                  />
                   {canModify && (
                     <Card variant="compact" padding="md">
                       <form onSubmit={handleSaveBinding} className="space-y-3.5 text-xs">
@@ -1108,6 +1141,17 @@ export function ProjectsView({
                 </div>
               )}
 
+              {subTab === 'builds' && (
+                <BuildLifecyclePanel
+                  projectId={detail.project.id}
+                  canModify={canModify}
+                  canWriteSecrets={canWriteSecrets}
+                  canDeploy={canDeploy}
+                  onCreateSnapshot={handleCreateSnapshot}
+                  onNavigateToDeploy={() => onNavigateToDeploy(detail.project.id)}
+                />
+              )}
+
               {subTab === 'settings' && (
                 <form onSubmit={handleSaveSettings} className="p-5 space-y-4 text-xs max-w-xl">
                   <FormField id="proj-main-mod" label="Main Entry Module">
@@ -1200,10 +1244,10 @@ export function ProjectsView({
         onClose={() => setConfirmDeleteBinding(null)}
         onConfirm={executeDeleteBinding}
         variant="danger"
-        title="Remove Project Binding"
-        message="Remove this environment variable, secret, or resource binding from the project configuration?"
+        title="Detach Project Binding"
+        message="Detach this environment variable, secret, or resource binding from this ClareOS project? Underlying remote Cloudflare D1/KV/R2/Queue resources are NOT deleted."
         detail={confirmDeleteBinding ? `${confirmDeleteBinding.binding_name} (${confirmDeleteBinding.environment_name})` : undefined}
-        confirmLabel="Remove Binding"
+        confirmLabel="Detach Binding"
         busy={deletingBusy}
       />
 

@@ -19,6 +19,7 @@ import { proxyRoutes } from './routes/proxy';
 import { resourceRoutes } from './routes/resources';
 import { securityCenterRoutes } from './routes/security-center';
 import { workerRoutes } from './routes/workers';
+import { wranglerConfigRoutes } from './routes/wrangler-config';
 import {
   processDeploymentJob,
   recoverExpiredDeploymentLeases,
@@ -151,6 +152,7 @@ export function createWorkerApp() {
   app.route('/', observabilityRoutes);
   app.route('/', aiRoutes);
   app.route('/', cloudflareAiRoutes);
+  app.route('/', wranglerConfigRoutes);
 
   app.onError((err, c) => {
     const safeMsg = redactSecrets(err.message || 'Internal server error');

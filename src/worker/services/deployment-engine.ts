@@ -859,6 +859,7 @@ export async function processDeploymentJob(
             compatibility_date: string | null;
             compatibility_flags_json: string | null;
             observability_enabled: number | null;
+            do_migrations_json: string | null;
           }>();
 
     const compatDate =
@@ -930,12 +931,27 @@ export async function processDeploymentJob(
       }
     }
 
+    let resolvedMigrations: Record<string, unknown> | undefined;
+    if (envConfig?.do_migrations_json) {
+      try {
+        const parsedMigs = JSON.parse(envConfig.do_migrations_json);
+        if (Array.isArray(parsedMigs) && parsedMigs.length > 0 && parsedMigs[parsedMigs.length - 1] && typeof parsedMigs[parsedMigs.length - 1] === 'object') {
+          resolvedMigrations = parsedMigs[parsedMigs.length - 1] as Record<string, unknown>;
+        } else if (parsedMigs && typeof parsedMigs === 'object' && !Array.isArray(parsedMigs)) {
+          resolvedMigrations = parsedMigs as Record<string, unknown>;
+        }
+      } catch {
+        resolvedMigrations = undefined;
+      }
+    }
+
     const metadata: WorkerMetadataPayload = {
       main_module: snapshot.mainModule,
       compatibility_date: compatDate,
       compatibility_flags: compatFlags,
       observability: { enabled: obsEnabled },
       bindings: cfBindings,
+      ...(resolvedMigrations ? { migrations: resolvedMigrations } : {}),
     };
 
     logsJson = appendLog(
@@ -1160,6 +1176,25 @@ export async function processDeploymentJob(
         completedAt
       )
       .run();
+
+    // Update worker_configurations deployed snapshot tracking (Saved vs Deployed separation)
+    await env.DB.prepare(
+      `UPDATE worker_configurations
+       SET last_deployed_snapshot_json = ?, last_deployed_at = ?, sync_status = 'deployed', updated_at = ?
+       WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+         AND (cloudflare_account_id = ? OR cloudflare_account_id IS NULL)`
+    )
+      .bind(
+        effectiveManifestJson,
+        completedAt,
+        completedAt,
+        job.project_id,
+        job.organization_id,
+        job.environment_name,
+        account.id
+      )
+      .run()
+      .catch(() => undefined);
 
     // Update synchronized inventory entry so dashboard immediately reflects managed deployment
     const invExisting = await env.DB.prepare(

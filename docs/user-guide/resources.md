@@ -46,9 +46,10 @@ Under **Data & Domains → Resources (D1/R2/KV)**, ClareOS connects directly to 
 
 ---
 
-## 3. One-Click "Bind to Project"
+## 3. Binding to Projects, Guided Provisioning & Safe Detach
 
-For D1, R2, KV, or Queues, click **Bind to Project** (`POST /api/resources/:accountId/bind`), choose the target Project, environment (`production`, etc.), and JavaScript binding identifier (`^[A-Za-z_][A-Za-z0-9_]*$`, e.g., `DB`, `CACHE`, `UPLOADS`). ClareOS saves an account-scoped binding directly on that Project.
+- For D1, R2, KV, or Queues, click **Bind to Project** (`POST /api/resources/:accountId/bind`), choose the target Project, environment (`production`, etc.), and JavaScript binding identifier (`^[A-Za-z_][A-Za-z0-9_]*$`, e.g., `DB`, `CACHE`, `UPLOADS`). ClareOS saves an account-scoped binding directly on that Project.
+- Inside **Worker Projects → Bindings & Provisioning**, you can also discover existing account resources, diagnose unlinked or missing bindings, run an idempotent provisioning plan with `confirm: true` and Cloudflare read-after-write verification, attach Queue consumers (`POST /api/wrangler/projects/:projectId/queues/consumer`), or safely detach bindings without deleting remote Cloudflare infrastructure.
 
 ---
 

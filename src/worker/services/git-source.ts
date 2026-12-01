@@ -28,6 +28,10 @@ export const SUPPORTED_GITHUB_EXTENSIONS = [
   '.css',
   '.sql',
   '.toml',
+  '.jsonc',
+  '.yaml',
+  '.yml',
+  '.lock',
 ] as const;
 
 export class ArchiveLimitExceededError extends Error {

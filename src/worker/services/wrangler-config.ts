@@ -3,20 +3,41 @@ import {
   createKvNamespace,
   createQueue,
   createR2Bucket,
+  getD1Database,
+  getQueueDetails,
   listD1Databases,
+  listDurableObjectNamespaces,
   listKvNamespaces,
   listQueues,
   listR2Buckets,
+  listWorkerCustomDomains,
+  listWorkers,
+  listZones,
   probeAccountPermissions,
+  upsertQueueConsumer,
 } from '../../integrations/cloudflare';
-import type { CloudflarePermissionProbeReport, CloudflareServiceCapabilityKey } from '../../integrations/cloudflare';
+import type {
+  CloudflarePermissionProbeReport,
+  CloudflareServiceCapabilityKey,
+  DurableObjectNamespaceSummary,
+} from '../../integrations/cloudflare';
 import { validateUpstreamUrl } from '../../proxy-worker/proxy-config';
 import { safeOutboundFetch } from '../../proxy-worker/upstream-fetch';
-import { generateUuid, redactSecrets } from '../crypto';
-import { recordAuditLog } from '../security';
+import { encryptSecret, generateUuid, redactSecrets, sha256Hex } from '../crypto';
+import { getEncryptionKey, recordAuditLog } from '../security';
 import { getSourceBucket } from '../source-bucket';
 import type { WorkerEnv } from '../types';
 import { resolveAccountToken, type CloudflareAccountRow } from './credentials';
+import {
+  computeWranglerDiff,
+  serializeWranglerConfig,
+  validateNormalizedWranglerConfig,
+  type NormalizedWranglerConfig,
+  type WranglerDoMigration,
+  type WranglerFormat,
+  type WranglerQueueConsumer,
+  type WranglerValidationResult,
+} from './wrangler-parser';
 
 export interface WranglerProjectInput {
   id: string;
@@ -40,11 +61,28 @@ export interface WranglerBindingRow {
 }
 
 export interface WranglerConfigRow {
+  id?: string;
+  environment_name?: string;
+  cloudflare_account_id?: string | null;
   compatibility_date?: string | null;
   compatibility_flags_json?: string | null;
   observability_enabled?: number | null;
   routes_json?: string | null;
   custom_domains_json?: string | null;
+  config_format?: string | null;
+  raw_config_text?: string | null;
+  preserved_unknown_json?: string | null;
+  durable_objects_json?: string | null;
+  do_migrations_json?: string | null;
+  queues_consumers_json?: string | null;
+  build_config_json?: string | null;
+  assets_config_json?: string | null;
+  validation_json?: string | null;
+  last_saved_snapshot_json?: string | null;
+  last_deployed_snapshot_json?: string | null;
+  last_deployed_at?: string | null;
+  sync_status?: string | null;
+  updated_at?: string | null;
 }
 
 export interface DependencyDetectionResult {
@@ -60,14 +98,30 @@ export interface DependencyDetectionResult {
   warnings: string[];
 }
 
+export interface ProvisioningSelectionOverride {
+  action: 'use_existing' | 'create_new' | 'skip';
+  selectedResourceId?: string;
+  desiredName?: string;
+}
+
 export interface ProvisioningResourceItem {
   bindingName: string;
-  bindingType: 'd1' | 'kv_namespace' | 'r2_bucket' | 'queue' | 'secret_text' | 'plain_text' | 'durable_object_namespace' | 'service';
-  status: 'existing' | 'missing_to_create' | 'manual_action_required';
+  bindingType:
+    | 'd1'
+    | 'kv_namespace'
+    | 'r2_bucket'
+    | 'queue'
+    | 'secret_text'
+    | 'plain_text'
+    | 'durable_object_namespace'
+    | 'service';
+  status: 'existing' | 'missing_to_create' | 'manual_action_required' | 'skipped';
+  actionSelected?: 'use_existing' | 'create_new' | 'skip';
   desiredName: string;
   resolvedResourceId: string | null;
   resolvedResourceName: string | null;
   reason: string;
+  availableOptions?: Array<{ id: string; name: string }>;
 }
 
 export interface AccountProvisioningPlan {
@@ -80,6 +134,42 @@ export interface AccountProvisioningPlan {
   missingPermissions: Array<{ service: CloudflareServiceCapabilityKey; label: string; state: string }>;
   items: ProvisioningResourceItem[];
   missingCount: number;
+}
+
+export interface ProvisioningVerificationEntry {
+  bindingName: string;
+  bindingType: string;
+  resourceId: string;
+  resourceName: string;
+  verified: boolean;
+  verificationMethod: string;
+  detail: string;
+}
+
+export interface DiscoveredAccountResources {
+  account: { id: string; accountName: string; cfAccountId: string };
+  d1: Array<{ uuid: string; name: string; version?: string; created_at?: string }>;
+  kv: Array<{ id: string; title: string }>;
+  r2: Array<{ name: string; creation_date?: string; location?: string }>;
+  queues: Array<{ queue_id: string; queue_name: string }>;
+  durableObjects: DurableObjectNamespaceSummary[];
+  workers: Array<{ id: string; modified_on?: string }>;
+  zones: Array<{ id: string; name: string; status: string }>;
+  customDomains: Array<{ id?: string; hostname?: string; service?: string; zone_name?: string }>;
+  permissionProbe: CloudflarePermissionProbeReport | null;
+  discoveryErrors: Record<string, string>;
+}
+
+export interface BindingDiagnosticItem {
+  bindingId: string | null;
+  bindingName: string;
+  bindingType: string;
+  environmentName: string;
+  cloudflareAccountId: string | null;
+  resourceId: string | null;
+  status: 'valid' | 'missing_resource' | 'unlinked' | 'duplicate' | 'warning';
+  message: string;
+  suggestion?: string;
 }
 
 function escapeTomlString(value: string): string {
@@ -108,7 +198,7 @@ function parseJsonObject(raw: string | null | undefined): Record<string, unknown
   }
 }
 
-function resolveEffectiveBindings(
+export function resolveEffectiveBindings(
   bindings: WranglerBindingRow[],
   environmentName: string,
   cloudflareAccountId?: string | null
@@ -349,6 +439,342 @@ export function detectProjectDependencies(
   };
 }
 
+export async function discoverAccountResources(
+  env: WorkerEnv,
+  params: {
+    organizationId: string;
+    cloudflareAccountId: string;
+  }
+): Promise<DiscoveredAccountResources> {
+  const account = await env.DB.prepare(
+    `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
+  )
+    .bind(params.cloudflareAccountId, params.organizationId)
+    .first<CloudflareAccountRow>();
+
+  if (!account) {
+    throw new Error('Cloudflare account not found in organization');
+  }
+  if (account.status !== 'connected') {
+    throw new Error(`Account "${account.account_name}" is ${account.status} and cannot discover resources.`);
+  }
+
+  const token = await resolveAccountToken(env, account);
+  const discoveryErrors: Record<string, string> = {};
+
+  const safeCall = async <T>(key: string, fallback: T, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      discoveryErrors[key] = redactSecrets(err instanceof Error ? err.message : `Failed to list ${key}`);
+      return fallback;
+    }
+  };
+
+  const [d1, kv, r2, queues, durableObjects, workers, zones, customDomains, permissionProbe] =
+    await Promise.all([
+      safeCall('d1', [], () => listD1Databases(env, token, account.cf_account_id)),
+      safeCall('kv', [], () => listKvNamespaces(env, token, account.cf_account_id)),
+      safeCall('r2', [], () => listR2Buckets(env, token, account.cf_account_id)),
+      safeCall('queues', [], () => listQueues(env, token, account.cf_account_id)),
+      safeCall('durableObjects', [], () => listDurableObjectNamespaces(env, token, account.cf_account_id)),
+      safeCall('workers', [], () => listWorkers(env, token, account.cf_account_id)),
+      safeCall('zones', [], () => listZones(env, token, account.cf_account_id)),
+      safeCall('customDomains', [], () => listWorkerCustomDomains(env, token, account.cf_account_id)),
+      probeAccountPermissions(env, token, account.cf_account_id).catch(() => null),
+    ]);
+
+  return {
+    account: {
+      id: account.id,
+      accountName: account.alias ? `${account.alias} (${account.account_name})` : account.account_name,
+      cfAccountId: account.cf_account_id,
+    },
+    d1: d1.map((d) => ({ uuid: d.uuid, name: d.name, version: d.version, created_at: d.created_at })),
+    kv: kv.map((k) => ({ id: k.id, title: k.title })),
+    r2: r2.map((b) => ({ name: b.name, creation_date: b.creation_date, location: b.location })),
+    queues: queues.map((q) => ({ queue_id: q.queue_id, queue_name: q.queue_name })),
+    durableObjects,
+    workers: workers.map((w) => ({ id: String((w as { id?: string }).id || ''), modified_on: (w as { modified_on?: string }).modified_on })),
+    zones: zones.map((z) => ({ id: z.id, name: z.name, status: z.status })),
+    customDomains: customDomains.map((cd) => {
+      const rec = cd as { id?: string; hostname?: string; service?: string; zone_name?: string };
+      return {
+        id: rec.id,
+        hostname: rec.hostname,
+        service: rec.service,
+        zone_name: rec.zone_name,
+      };
+    }),
+    permissionProbe,
+    discoveryErrors,
+  };
+}
+
+export function diagnoseProjectBindings(params: {
+  bindings: WranglerBindingRow[];
+  environmentName: string;
+  cloudflareAccountId?: string | null;
+  discovered?: DiscoveredAccountResources | null;
+}): BindingDiagnosticItem[] {
+  const diagnostics: BindingDiagnosticItem[] = [];
+  const envBindings = params.bindings.filter(
+    (b) =>
+      b.environment_name === params.environmentName &&
+      (!params.cloudflareAccountId || !b.cloudflare_account_id || b.cloudflare_account_id === params.cloudflareAccountId)
+  );
+
+  // Detect duplicates across global/account scopes
+  const nameCounts = new Map<string, number>();
+  for (const b of envBindings) {
+    if (b.cloudflare_account_id || !params.cloudflareAccountId) {
+      nameCounts.set(b.binding_name, (nameCounts.get(b.binding_name) || 0) + 1);
+    }
+  }
+
+  const effective = resolveEffectiveBindings(params.bindings, params.environmentName, params.cloudflareAccountId);
+  for (const b of effective) {
+    const meta = parseJsonObject(b.metadata_json);
+    const id = b.id || null;
+    if ((nameCounts.get(b.binding_name) || 0) > 1) {
+      diagnostics.push({
+        bindingId: id,
+        bindingName: b.binding_name,
+        bindingType: b.binding_type,
+        environmentName: b.environment_name,
+        cloudflareAccountId: b.cloudflare_account_id,
+        resourceId: b.resource_id,
+        status: 'duplicate',
+        message: `Duplicate binding declarations exist for "${b.binding_name}" in ${b.environment_name}.`,
+        suggestion: 'Remove duplicate binding rows so only one definition applies.',
+      });
+      continue;
+    }
+
+    if (b.binding_type === 'plain_text' || b.binding_type === 'secret_text') {
+      diagnostics.push({
+        bindingId: id,
+        bindingName: b.binding_name,
+        bindingType: b.binding_type,
+        environmentName: b.environment_name,
+        cloudflareAccountId: b.cloudflare_account_id,
+        resourceId: b.resource_id,
+        status: 'valid',
+        message:
+          b.binding_type === 'secret_text'
+            ? 'Encrypted secret configured (AES-256-GCM).'
+            : 'Plain text environment variable configured.',
+      });
+      continue;
+    }
+
+    if (b.binding_type === 'durable_object_namespace') {
+      const className = typeof meta.class_name === 'string' ? meta.class_name : b.resource_id;
+      if (!className) {
+        diagnostics.push({
+          bindingId: id,
+          bindingName: b.binding_name,
+          bindingType: b.binding_type,
+          environmentName: b.environment_name,
+          cloudflareAccountId: b.cloudflare_account_id,
+          resourceId: b.resource_id,
+          status: 'unlinked',
+          message: 'Durable Object binding requires a class_name.',
+          suggestion: 'Edit the binding to specify class_name.',
+        });
+      } else {
+        diagnostics.push({
+          bindingId: id,
+          bindingName: b.binding_name,
+          bindingType: b.binding_type,
+          environmentName: b.environment_name,
+          cloudflareAccountId: b.cloudflare_account_id,
+          resourceId: b.resource_id,
+          status: 'valid',
+          message: `Targets Durable Object class "${className}"${typeof meta.script_name === 'string' && meta.script_name ? ` on script "${meta.script_name}"` : ''}.`,
+        });
+      }
+      continue;
+    }
+
+    if (!b.resource_id) {
+      diagnostics.push({
+        bindingId: id,
+        bindingName: b.binding_name,
+        bindingType: b.binding_type,
+        environmentName: b.environment_name,
+        cloudflareAccountId: b.cloudflare_account_id,
+        resourceId: null,
+        status: 'unlinked',
+        message: `Binding "${b.binding_name}" does not have a linked Cloudflare resource ID/name yet.`,
+        suggestion: 'Select an existing resource or run Provision Missing Resources.',
+      });
+      continue;
+    }
+
+    if (params.discovered) {
+      const disc = params.discovered;
+      if (b.binding_type === 'd1' && !disc.discoveryErrors.d1) {
+        const match = disc.d1.find((d) => d.uuid === b.resource_id || d.name === b.resource_id);
+        diagnostics.push(
+          match
+            ? {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'valid',
+                message: `Verified D1 database "${match.name}" (${match.uuid}).`,
+              }
+            : {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'missing_resource',
+                message: `D1 database "${b.resource_id}" was not found on account ${disc.account.accountName}.`,
+                suggestion: 'Re-bind to an existing D1 database or provision a new database.',
+              }
+        );
+        continue;
+      }
+
+      if (b.binding_type === 'kv_namespace' && !disc.discoveryErrors.kv) {
+        const match = disc.kv.find((k) => k.id === b.resource_id);
+        diagnostics.push(
+          match
+            ? {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'valid',
+                message: `Verified KV namespace "${match.title}" (${match.id}).`,
+              }
+            : {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'missing_resource',
+                message: `KV namespace "${b.resource_id}" was not found on account ${disc.account.accountName}.`,
+                suggestion: 'Select an existing KV namespace or provision a new namespace.',
+              }
+        );
+        continue;
+      }
+
+      if (b.binding_type === 'r2_bucket' && !disc.discoveryErrors.r2) {
+        const match = disc.r2.find((r) => r.name === b.resource_id);
+        diagnostics.push(
+          match
+            ? {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'valid',
+                message: `Verified R2 bucket "${match.name}".`,
+              }
+            : {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'missing_resource',
+                message: `R2 bucket "${b.resource_id}" was not found on account ${disc.account.accountName}.`,
+                suggestion: 'Create the bucket or re-bind to an existing bucket.',
+              }
+        );
+        continue;
+      }
+
+      if (b.binding_type === 'queue' && !disc.discoveryErrors.queues) {
+        const match = disc.queues.find((q) => q.queue_name === b.resource_id || q.queue_id === b.resource_id);
+        diagnostics.push(
+          match
+            ? {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'valid',
+                message: `Verified Queue "${match.queue_name}".`,
+              }
+            : {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'missing_resource',
+                message: `Queue "${b.resource_id}" was not found on account ${disc.account.accountName}.`,
+                suggestion: 'Create the queue or bind an existing queue.',
+              }
+        );
+        continue;
+      }
+
+      if (b.binding_type === 'service' && !disc.discoveryErrors.workers) {
+        const match = disc.workers.find((w) => w.id === b.resource_id);
+        diagnostics.push(
+          match
+            ? {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'valid',
+                message: `Verified target Worker script "${match.id}".`,
+              }
+            : {
+                bindingId: id,
+                bindingName: b.binding_name,
+                bindingType: b.binding_type,
+                environmentName: b.environment_name,
+                cloudflareAccountId: b.cloudflare_account_id,
+                resourceId: b.resource_id,
+                status: 'warning',
+                message: `Target service script "${b.resource_id}" was not found in deployed Workers on ${disc.account.accountName}.`,
+                suggestion: 'Deploy the target Worker script before routing service calls to it.',
+              }
+        );
+        continue;
+      }
+    }
+
+    diagnostics.push({
+      bindingId: id,
+      bindingName: b.binding_name,
+      bindingType: b.binding_type,
+      environmentName: b.environment_name,
+      cloudflareAccountId: b.cloudflare_account_id,
+      resourceId: b.resource_id,
+      status: 'valid',
+      message: `Configured resource "${b.resource_id}" (run account discovery to verify remote presence).`,
+    });
+  }
+
+  return diagnostics;
+}
+
 function buildDesiredResourceName(projectSlug: string, bindingName: string, environmentName: string): string {
   const base = `${projectSlug}-${bindingName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${environmentName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
   return base.replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -364,6 +790,7 @@ export async function buildProvisioningPlan(
     targetScriptName?: string;
     userId?: string;
     recordRun?: boolean;
+    selectionOverrides?: Record<string, ProvisioningSelectionOverride>;
   }
 ): Promise<{ plan: AccountProvisioningPlan; runId?: string }> {
   const project = await env.DB.prepare(
@@ -409,12 +836,14 @@ export async function buildProvisioningPlan(
   const needsKv = effectiveBindings.some((b) => b.binding_type === 'kv_namespace');
   const needsR2 = effectiveBindings.some((b) => b.binding_type === 'r2_bucket');
   const needsQueues = effectiveBindings.some((b) => b.binding_type === 'queue');
+  const needsService = effectiveBindings.some((b) => b.binding_type === 'service');
 
-  const [d1List, kvList, r2List, queueList, probeReport] = await Promise.all([
+  const [d1List, kvList, r2List, queueList, workerScripts, probeReport] = await Promise.all([
     needsD1 ? listD1Databases(env, token, account.cf_account_id).catch(() => []) : Promise.resolve([]),
     needsKv ? listKvNamespaces(env, token, account.cf_account_id).catch(() => []) : Promise.resolve([]),
     needsR2 ? listR2Buckets(env, token, account.cf_account_id).catch(() => []) : Promise.resolve([]),
     needsQueues ? listQueues(env, token, account.cf_account_id).catch(() => []) : Promise.resolve([]),
+    needsService ? listWorkers(env, token, account.cf_account_id).catch(() => []) : Promise.resolve([]),
     (async (): Promise<CloudflarePermissionProbeReport | null> => {
       if (account.permission_probe_json) {
         try {
@@ -428,128 +857,204 @@ export async function buildProvisioningPlan(
   ]);
 
   const items: ProvisioningResourceItem[] = [];
+  const overrides = params.selectionOverrides || {};
 
   for (const b of effectiveBindings) {
     const meta = parseJsonObject(b.metadata_json);
-    const desiredName =
+    const override = overrides[b.binding_name];
+
+    if (override?.action === 'skip') {
+      items.push({
+        bindingName: b.binding_name,
+        bindingType: b.binding_type as ProvisioningResourceItem['bindingType'],
+        status: 'skipped',
+        actionSelected: 'skip',
+        desiredName: override.desiredName || b.resource_id || b.binding_name,
+        resolvedResourceId: b.resource_id,
+        resolvedResourceName: b.resource_id,
+        reason: 'Skipped by user provisioning selection.',
+      });
+      continue;
+    }
+
+    const defaultDesiredName =
       (b.binding_type === 'd1' && typeof meta.database_name === 'string' && meta.database_name) ||
       (b.binding_type === 'r2_bucket' && typeof meta.bucket_name === 'string' && meta.bucket_name) ||
       (b.binding_type === 'queue' && typeof meta.queue_name === 'string' && meta.queue_name) ||
       (b.binding_type === 'kv_namespace' && typeof meta.title === 'string' && meta.title) ||
       buildDesiredResourceName(project.slug, b.binding_name, params.environmentName);
 
+    const desiredName = override?.desiredName?.trim() || defaultDesiredName;
+
     if (b.binding_type === 'd1') {
-      const match = d1List.find(
-        (d) => (b.resource_id && d.uuid === b.resource_id) || d.name === desiredName
-      );
+      const availableOptions = d1List.map((d) => ({ id: d.uuid, name: d.name }));
+      const selectedMatch =
+        override?.action === 'use_existing' && override.selectedResourceId
+          ? d1List.find((d) => d.uuid === override.selectedResourceId || d.name === override.selectedResourceId)
+          : override?.action === 'create_new'
+            ? undefined
+            : d1List.find((d) => (b.resource_id && d.uuid === b.resource_id) || d.name === desiredName);
+
       items.push(
-        match
+        selectedMatch
           ? {
               bindingName: b.binding_name,
               bindingType: 'd1',
               status: 'existing',
-              desiredName: match.name,
-              resolvedResourceId: match.uuid,
-              resolvedResourceName: match.name,
-              reason: 'D1 database already exists on Cloudflare account.',
+              actionSelected: 'use_existing',
+              desiredName: selectedMatch.name,
+              resolvedResourceId: selectedMatch.uuid,
+              resolvedResourceName: selectedMatch.name,
+              reason: 'D1 database exists on Cloudflare account and will be linked.',
+              availableOptions,
             }
           : {
               bindingName: b.binding_name,
               bindingType: 'd1',
               status: 'missing_to_create',
+              actionSelected: 'create_new',
               desiredName,
               resolvedResourceId: null,
               resolvedResourceName: null,
               reason: `Will create D1 database "${desiredName}" and link its UUID to binding ${b.binding_name}.`,
+              availableOptions,
             }
       );
     } else if (b.binding_type === 'kv_namespace') {
-      const match = kvList.find(
-        (k) => (b.resource_id && k.id === b.resource_id) || k.title === desiredName
-      );
+      const availableOptions = kvList.map((k) => ({ id: k.id, name: k.title }));
+      const match =
+        override?.action === 'use_existing' && override.selectedResourceId
+          ? kvList.find((k) => k.id === override.selectedResourceId || k.title === override.selectedResourceId)
+          : override?.action === 'create_new'
+            ? undefined
+            : kvList.find((k) => (b.resource_id && k.id === b.resource_id) || k.title === desiredName);
+
       items.push(
         match
           ? {
               bindingName: b.binding_name,
               bindingType: 'kv_namespace',
               status: 'existing',
+              actionSelected: 'use_existing',
               desiredName: match.title,
               resolvedResourceId: match.id,
               resolvedResourceName: match.title,
-              reason: 'KV namespace already exists on Cloudflare account.',
+              reason: 'KV namespace exists on Cloudflare account and will be linked.',
+              availableOptions,
             }
           : {
               bindingName: b.binding_name,
               bindingType: 'kv_namespace',
               status: 'missing_to_create',
+              actionSelected: 'create_new',
               desiredName,
               resolvedResourceId: null,
               resolvedResourceName: null,
               reason: `Will create KV namespace "${desiredName}" and bind its ID to ${b.binding_name}.`,
+              availableOptions,
             }
       );
     } else if (b.binding_type === 'r2_bucket') {
-      const targetBucket = b.resource_id || desiredName;
-      const match = r2List.find((r) => r.name === targetBucket);
+      const availableOptions = r2List.map((r) => ({ id: r.name, name: r.name }));
+      const targetBucket = override?.desiredName?.trim() || b.resource_id || desiredName;
+      const match =
+        override?.action === 'use_existing' && override.selectedResourceId
+          ? r2List.find((r) => r.name === override.selectedResourceId)
+          : override?.action === 'create_new'
+            ? r2List.find((r) => r.name === targetBucket)
+            : r2List.find((r) => r.name === targetBucket);
+
       items.push(
         match
           ? {
               bindingName: b.binding_name,
               bindingType: 'r2_bucket',
               status: 'existing',
+              actionSelected: 'use_existing',
               desiredName: match.name,
               resolvedResourceId: match.name,
               resolvedResourceName: match.name,
-              reason: 'R2 bucket already exists on Cloudflare account.',
+              reason: 'R2 bucket exists on Cloudflare account and will be linked.',
+              availableOptions,
             }
           : {
               bindingName: b.binding_name,
               bindingType: 'r2_bucket',
               status: 'missing_to_create',
+              actionSelected: 'create_new',
               desiredName: targetBucket,
               resolvedResourceId: null,
               resolvedResourceName: null,
               reason: `Will create R2 bucket "${targetBucket}" and bind it to ${b.binding_name}.`,
+              availableOptions,
             }
       );
     } else if (b.binding_type === 'queue') {
-      const targetQueue = b.resource_id || desiredName;
-      const match = queueList.find(
-        (q) => q.queue_id === targetQueue || q.queue_name === targetQueue
-      );
+      const availableOptions = queueList.map((q) => ({ id: q.queue_name, name: q.queue_name }));
+      const targetQueue = override?.desiredName?.trim() || b.resource_id || desiredName;
+      const match =
+        override?.action === 'use_existing' && override.selectedResourceId
+          ? queueList.find((q) => q.queue_id === override.selectedResourceId || q.queue_name === override.selectedResourceId)
+          : override?.action === 'create_new'
+            ? queueList.find((q) => q.queue_name === targetQueue)
+            : queueList.find((q) => q.queue_id === targetQueue || q.queue_name === targetQueue);
+
       items.push(
         match
           ? {
               bindingName: b.binding_name,
               bindingType: 'queue',
               status: 'existing',
+              actionSelected: 'use_existing',
               desiredName: match.queue_name,
               resolvedResourceId: match.queue_name,
               resolvedResourceName: match.queue_name,
-              reason: 'Cloudflare Queue already exists on account.',
+              reason: 'Cloudflare Queue exists on account and will be linked.',
+              availableOptions,
             }
           : {
               bindingName: b.binding_name,
               bindingType: 'queue',
               status: 'missing_to_create',
+              actionSelected: 'create_new',
               desiredName: targetQueue,
               resolvedResourceId: null,
               resolvedResourceName: null,
               reason: `Will create Cloudflare Queue "${targetQueue}" and bind it to ${b.binding_name}.`,
+              availableOptions,
             }
       );
-    } else if (b.binding_type === 'durable_object_namespace' || b.binding_type === 'service') {
+    } else if (b.binding_type === 'service') {
+      const targetSvc = override?.selectedResourceId || b.resource_id || '';
+      const foundScript = workerScripts.find((w) => (w as { id?: string }).id === targetSvc);
+      const availableOptions = workerScripts.map((w) => {
+        const sid = String((w as { id?: string }).id || '');
+        return { id: sid, name: sid };
+      });
       items.push({
         bindingName: b.binding_name,
-        bindingType: b.binding_type,
+        bindingType: 'service',
+        status: foundScript ? 'existing' : 'manual_action_required',
+        desiredName: targetSvc || b.binding_name,
+        resolvedResourceId: foundScript ? targetSvc : b.resource_id,
+        resolvedResourceName: foundScript ? targetSvc : b.resource_id,
+        reason: foundScript
+          ? `Verified target Worker script "${targetSvc}" exists on account.`
+          : `Target Worker script "${targetSvc || '(unset)'}" not found on this account. Deploy it first or choose an existing script.`,
+        availableOptions,
+      });
+    } else if (b.binding_type === 'durable_object_namespace') {
+      items.push({
+        bindingName: b.binding_name,
+        bindingType: 'durable_object_namespace',
         status: b.resource_id || meta.class_name ? 'existing' : 'manual_action_required',
         desiredName: b.resource_id || String(meta.class_name || b.binding_name),
         resolvedResourceId: b.resource_id,
         resolvedResourceName: b.resource_id,
         reason:
           b.resource_id || meta.class_name
-            ? 'Binding metadata configured; deployed with Worker upload.'
-            : 'Configure target class_name or service name in project bindings.',
+            ? 'Durable Object binding and class metadata configured; provisioned automatically when Worker uploads with DO migrations.'
+            : 'Configure target class_name (and migrations tag) in Wrangler config or project bindings.',
       });
     }
   }
@@ -592,8 +1097,8 @@ export async function buildProvisioningPlan(
     await env.DB.prepare(
       `INSERT INTO deployment_provisioning_runs (
         id, organization_id, project_id, cloudflare_account_id, environment_name,
-        plan_json, results_json, status, created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, '{}', 'planned', ?, ?)`
+        plan_json, results_json, status, selection_overrides_json, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, '{}', 'planned', ?, ?, ?)`
     )
       .bind(
         runId,
@@ -602,6 +1107,7 @@ export async function buildProvisioningPlan(
         account.id,
         params.environmentName,
         JSON.stringify(plan),
+        JSON.stringify(overrides),
         params.userId ?? null,
         new Date().toISOString()
       )
@@ -609,6 +1115,113 @@ export async function buildProvisioningPlan(
   }
 
   return { plan, runId };
+}
+
+async function verifyProvisionedResource(
+  env: WorkerEnv,
+  token: string,
+  cfAccountId: string,
+  item: ProvisioningResourceItem,
+  resourceId: string,
+  resourceName: string
+): Promise<ProvisioningVerificationEntry> {
+  if (item.bindingType === 'd1') {
+    const dbObj = await getD1Database(env, token, cfAccountId, resourceId).catch(() => null);
+    if (dbObj && (dbObj.uuid === resourceId || dbObj.name === resourceName)) {
+      return {
+        bindingName: item.bindingName,
+        bindingType: item.bindingType,
+        resourceId,
+        resourceName,
+        verified: true,
+        verificationMethod: 'GET /d1/database/{id}',
+        detail: `Confirmed D1 database "${resourceName}" (${resourceId}) exists on Cloudflare.`,
+      };
+    }
+    const list = await listD1Databases(env, token, cfAccountId).catch(() => []);
+    const found = list.find((d) => d.uuid === resourceId || d.name === resourceName);
+    return {
+      bindingName: item.bindingName,
+      bindingType: item.bindingType,
+      resourceId,
+      resourceName,
+      verified: Boolean(found),
+      verificationMethod: 'GET /d1/database',
+      detail: found
+        ? `Confirmed D1 database "${found.name}" (${found.uuid}) in account listing.`
+        : `Read-after-write verification could not confirm D1 database "${resourceName}" (${resourceId}).`,
+    };
+  }
+
+  if (item.bindingType === 'kv_namespace') {
+    const list = await listKvNamespaces(env, token, cfAccountId).catch(() => []);
+    const found = list.find((k) => k.id === resourceId || k.title === resourceName);
+    return {
+      bindingName: item.bindingName,
+      bindingType: item.bindingType,
+      resourceId,
+      resourceName,
+      verified: Boolean(found),
+      verificationMethod: 'GET /storage/kv/namespaces',
+      detail: found
+        ? `Confirmed KV namespace "${found.title}" (${found.id}) in account listing.`
+        : `Read-after-write verification could not confirm KV namespace "${resourceName}" (${resourceId}).`,
+    };
+  }
+
+  if (item.bindingType === 'r2_bucket') {
+    const list = await listR2Buckets(env, token, cfAccountId).catch(() => []);
+    const found = list.find((b) => b.name === resourceName || b.name === resourceId);
+    return {
+      bindingName: item.bindingName,
+      bindingType: item.bindingType,
+      resourceId,
+      resourceName,
+      verified: Boolean(found),
+      verificationMethod: 'GET /r2/buckets',
+      detail: found
+        ? `Confirmed R2 bucket "${found.name}" in account listing.`
+        : `Read-after-write verification could not confirm R2 bucket "${resourceName}".`,
+    };
+  }
+
+  if (item.bindingType === 'queue') {
+    const details = await getQueueDetails(env, token, cfAccountId, resourceId).catch(() => null);
+    if (details?.queue) {
+      return {
+        bindingName: item.bindingName,
+        bindingType: item.bindingType,
+        resourceId,
+        resourceName,
+        verified: true,
+        verificationMethod: 'GET /queues/{id}',
+        detail: `Confirmed Queue "${resourceName}" exists on Cloudflare.`,
+      };
+    }
+    const list = await listQueues(env, token, cfAccountId).catch(() => []);
+    const found = list.find((q) => q.queue_name === resourceName || q.queue_id === resourceId);
+    return {
+      bindingName: item.bindingName,
+      bindingType: item.bindingType,
+      resourceId,
+      resourceName,
+      verified: Boolean(found),
+      verificationMethod: 'GET /queues',
+      detail: found
+        ? `Confirmed Queue "${found.queue_name}" in account listing.`
+        : `Read-after-write verification could not confirm Queue "${resourceName}".`,
+    };
+  }
+
+  return {
+    bindingName: item.bindingName,
+    bindingType: item.bindingType,
+    resourceId,
+    resourceName,
+    verified: true,
+    verificationMethod: 'metadata',
+    detail: 'Resource identifier recorded.',
+  };
 }
 
 async function upsertAccountBindingResourceId(
@@ -648,8 +1261,6 @@ async function upsertAccountBindingResourceId(
     return;
   }
 
-  // If project has a single global binding row with NULL resource_id and caller only targets this account,
-  // still write an account-scoped row so multi-account resources stay isolated per Cloudflare account.
   await env.DB.prepare(
     `INSERT INTO worker_bindings (
       id, organization_id, project_id, environment_name, cloudflare_account_id,
@@ -685,14 +1296,47 @@ export async function provisionMissingResources(
     environmentName: string;
     targetScriptName?: string;
     ipAddress?: string;
+    idempotencyKey?: string;
+    selectionOverrides?: Record<string, ProvisioningSelectionOverride>;
   }
 ): Promise<{
   runId: string;
   status: 'completed' | 'failed';
+  idempotentReplay?: boolean;
   created: Array<{ bindingName: string; bindingType: string; resourceId: string; resourceName: string }>;
   existingLinked: Array<{ bindingName: string; bindingType: string; resourceId: string }>;
+  verifications: ProvisioningVerificationEntry[];
   plan: AccountProvisioningPlan;
 }> {
+  if (params.idempotencyKey) {
+    const prior = await env.DB.prepare(
+      `SELECT id, status, plan_json, results_json, verification_json
+       FROM deployment_provisioning_runs
+       WHERE organization_id = ? AND idempotency_key = ?`
+    )
+      .bind(params.organizationId, params.idempotencyKey)
+      .first<{
+        id: string;
+        status: string;
+        plan_json: string;
+        results_json: string;
+        verification_json: string;
+      }>();
+    if (prior && prior.status === 'completed') {
+      const results = parseJsonObject(prior.results_json);
+      const verificationsObj = parseJsonObject(prior.verification_json);
+      return {
+        runId: prior.id,
+        status: 'completed',
+        idempotentReplay: true,
+        created: Array.isArray(results.created) ? (results.created as Array<{ bindingName: string; bindingType: string; resourceId: string; resourceName: string }>) : [],
+        existingLinked: Array.isArray(results.existingLinked) ? (results.existingLinked as Array<{ bindingName: string; bindingType: string; resourceId: string }>) : [],
+        verifications: Array.isArray(verificationsObj.entries) ? (verificationsObj.entries as ProvisioningVerificationEntry[]) : [],
+        plan: JSON.parse(prior.plan_json) as AccountProvisioningPlan,
+      };
+    }
+  }
+
   const { plan, runId } = await buildProvisioningPlan(env, {
     organizationId: params.organizationId,
     cloudflareAccountId: params.cloudflareAccountId,
@@ -701,9 +1345,18 @@ export async function provisionMissingResources(
     targetScriptName: params.targetScriptName,
     userId: params.userId,
     recordRun: true,
+    selectionOverrides: params.selectionOverrides,
   });
 
   const effectiveRunId = runId || generateUuid();
+  if (params.idempotencyKey) {
+    await env.DB.prepare(
+      `UPDATE deployment_provisioning_runs SET idempotency_key = ? WHERE id = ? AND organization_id = ?`
+    )
+      .bind(params.idempotencyKey, effectiveRunId, params.organizationId)
+      .run();
+  }
+
   const account = await env.DB.prepare(
     `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
   )
@@ -717,6 +1370,7 @@ export async function provisionMissingResources(
   const token = await resolveAccountToken(env, account);
   const created: Array<{ bindingName: string; bindingType: string; resourceId: string; resourceName: string }> = [];
   const existingLinked: Array<{ bindingName: string; bindingType: string; resourceId: string }> = [];
+  const verifications: ProvisioningVerificationEntry[] = [];
 
   await env.DB.prepare(
     `UPDATE deployment_provisioning_runs SET status = 'running' WHERE id = ? AND organization_id = ?`
@@ -726,8 +1380,10 @@ export async function provisionMissingResources(
 
   try {
     for (const item of plan.items) {
+      if (item.status === 'skipped') continue;
+
       if (item.status === 'existing' && item.resolvedResourceId) {
-        if (['d1', 'kv_namespace', 'r2_bucket', 'queue'].includes(item.bindingType)) {
+        if (['d1', 'kv_namespace', 'r2_bucket', 'queue', 'service'].includes(item.bindingType)) {
           await upsertAccountBindingResourceId(env, {
             organizationId: params.organizationId,
             projectId: params.projectId,
@@ -746,6 +1402,15 @@ export async function provisionMissingResources(
             bindingName: item.bindingName,
             bindingType: item.bindingType,
             resourceId: item.resolvedResourceId,
+          });
+          verifications.push({
+            bindingName: item.bindingName,
+            bindingType: item.bindingType,
+            resourceId: item.resolvedResourceId,
+            resourceName: item.resolvedResourceName || item.desiredName,
+            verified: true,
+            verificationMethod: 'pre-existing',
+            detail: item.reason,
           });
         }
         continue;
@@ -772,6 +1437,16 @@ export async function provisionMissingResources(
 
       if (!resourceId) continue;
 
+      const verification = await verifyProvisionedResource(
+        env,
+        token,
+        account.cf_account_id,
+        item,
+        resourceId,
+        resourceName
+      );
+      verifications.push(verification);
+
       const now = new Date().toISOString();
       await env.DB.prepare(
         `INSERT INTO cloudflare_resources (
@@ -780,6 +1455,7 @@ export async function provisionMissingResources(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
         ON CONFLICT(organization_id, cloudflare_account_id, resource_type, resource_id) DO UPDATE SET
           resource_name = excluded.resource_name,
+          metadata_json = excluded.metadata_json,
           updated_at = excluded.updated_at`
       )
         .bind(
@@ -790,7 +1466,12 @@ export async function provisionMissingResources(
           resourceId,
           resourceName,
           params.environmentName,
-          JSON.stringify({ bindingName: item.bindingName, projectId: params.projectId }),
+          JSON.stringify({
+            bindingName: item.bindingName,
+            projectId: params.projectId,
+            verified: verification.verified,
+            verificationMethod: verification.verificationMethod,
+          }),
           now,
           now
         )
@@ -808,6 +1489,7 @@ export async function provisionMissingResources(
           ...(item.bindingType === 'd1' ? { database_name: resourceName } : {}),
           ...(item.bindingType === 'r2_bucket' ? { bucket_name: resourceName } : {}),
           ...(item.bindingType === 'queue' ? { queue_name: resourceName } : {}),
+          verified: verification.verified,
         },
       });
 
@@ -821,10 +1503,17 @@ export async function provisionMissingResources(
 
     const completedAt = new Date().toISOString();
     await env.DB.prepare(
-      `UPDATE deployment_provisioning_runs SET status = 'completed', results_json = ?, completed_at = ?
+      `UPDATE deployment_provisioning_runs
+       SET status = 'completed', results_json = ?, verification_json = ?, completed_at = ?
        WHERE id = ? AND organization_id = ?`
     )
-      .bind(JSON.stringify({ created, existingLinked }), completedAt, effectiveRunId, params.organizationId)
+      .bind(
+        JSON.stringify({ created, existingLinked }),
+        JSON.stringify({ entries: verifications }),
+        completedAt,
+        effectiveRunId,
+        params.organizationId
+      )
       .run();
 
     await recordAuditLog(env, {
@@ -841,6 +1530,7 @@ export async function provisionMissingResources(
         environmentName: params.environmentName,
         createdCount: created.length,
         existingLinkedCount: existingLinked.length,
+        verifiedCount: verifications.filter((v) => v.verified).length,
       },
     });
 
@@ -849,18 +1539,778 @@ export async function provisionMissingResources(
       status: 'completed',
       created,
       existingLinked,
+      verifications,
       plan,
     };
   } catch (err) {
     const safeMsg = redactSecrets(err instanceof Error ? err.message : 'Provisioning failed');
     await env.DB.prepare(
-      `UPDATE deployment_provisioning_runs SET status = 'failed', results_json = ?, completed_at = ?
+      `UPDATE deployment_provisioning_runs
+       SET status = 'failed', results_json = ?, verification_json = ?, completed_at = ?
        WHERE id = ? AND organization_id = ?`
     )
-      .bind(JSON.stringify({ error: safeMsg, created, existingLinked }), new Date().toISOString(), effectiveRunId, params.organizationId)
+      .bind(
+        JSON.stringify({ error: safeMsg, created, existingLinked }),
+        JSON.stringify({ entries: verifications }),
+        new Date().toISOString(),
+        effectiveRunId,
+        params.organizationId
+      )
       .run();
     throw new Error(safeMsg);
   }
+}
+
+export async function syncQueueConsumerForAccount(
+  env: WorkerEnv,
+  params: {
+    organizationId: string;
+    cloudflareAccountId: string;
+    queueNameOrId: string;
+    scriptName: string;
+    batchSize?: number;
+    maxRetries?: number;
+    maxWaitTimeMs?: number;
+    deadLetterQueue?: string;
+    userId: string;
+    ipAddress?: string;
+  }
+) {
+  const account = await env.DB.prepare(
+    `SELECT * FROM cloudflare_accounts WHERE id = ? AND organization_id = ?`
+  )
+    .bind(params.cloudflareAccountId, params.organizationId)
+    .first<CloudflareAccountRow>();
+
+  if (!account || account.status !== 'connected') {
+    throw new Error('Connected Cloudflare account is required to attach Queue consumer.');
+  }
+
+  const token = await resolveAccountToken(env, account);
+  const queues = await listQueues(env, token, account.cf_account_id);
+  const queue = queues.find(
+    (q) => q.queue_id === params.queueNameOrId || q.queue_name === params.queueNameOrId
+  );
+  if (!queue) {
+    throw new Error(`Queue "${params.queueNameOrId}" was not found on account "${account.account_name}".`);
+  }
+
+  const result = await upsertQueueConsumer(env, token, account.cf_account_id, queue.queue_id, {
+    scriptName: params.scriptName,
+    type: 'worker',
+    batchSize: params.batchSize,
+    maxRetries: params.maxRetries,
+    maxWaitTimeMs: params.maxWaitTimeMs,
+    deadLetterQueue: params.deadLetterQueue,
+  });
+
+  await recordAuditLog(env, {
+    organizationId: params.organizationId,
+    actorUserId: params.userId,
+    action: 'resource.queue_consumer_synced',
+    resourceType: 'cloudflare_queue',
+    resourceId: queue.queue_id,
+    status: 'success',
+    ipAddress: params.ipAddress,
+    details: { queueName: queue.queue_name, scriptName: params.scriptName },
+  });
+
+  return { queue, consumer: result };
+}
+
+export async function assembleNormalizedWranglerState(
+  env: WorkerEnv,
+  params: {
+    organizationId: string;
+    projectId: string;
+    environmentName: string;
+    cloudflareAccountId?: string | null;
+    format?: WranglerFormat;
+  }
+): Promise<{
+  project: WranglerProjectInput;
+  configRow: WranglerConfigRow | null;
+  normalized: NormalizedWranglerConfig;
+  renderedText: string;
+  renderedToml: string;
+  renderedJsonc: string;
+  validation: WranglerValidationResult;
+  syncState: {
+    status: 'saved_only' | 'deployed' | 'drift';
+    lastSavedAt: string | null;
+    lastDeployedAt: string | null;
+    savedVsDeployedDiff: ReturnType<typeof computeWranglerDiff> | null;
+  };
+  files: Array<{ filePath: string; contentText: string }>;
+  bindings: WranglerBindingRow[];
+}> {
+  const project = await env.DB.prepare(
+    `SELECT id, name, slug, main_module, compatibility_date, compatibility_flags_json, observability_enabled
+     FROM worker_projects WHERE id = ? AND organization_id = ?`
+  )
+    .bind(params.projectId, params.organizationId)
+    .first<WranglerProjectInput>();
+
+  if (!project) {
+    throw new Error('Worker project not found');
+  }
+
+  const [bindingsRes, configRow, files] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, environment_name, cloudflare_account_id, binding_type, binding_name,
+              CASE WHEN binding_type = 'secret_text' THEN NULL ELSE plain_value END AS plain_value,
+              resource_id, metadata_json
+       FROM worker_bindings
+       WHERE project_id = ? AND organization_id = ?
+       ORDER BY environment_name ASC, binding_name ASC`
+    )
+      .bind(params.projectId, params.organizationId)
+      .all<WranglerBindingRow>(),
+    env.DB.prepare(
+      `SELECT * FROM worker_configurations
+       WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+         AND (cloudflare_account_id = ? OR cloudflare_account_id IS NULL)
+       ORDER BY CASE WHEN cloudflare_account_id IS NOT NULL THEN 0 ELSE 1 END
+       LIMIT 1`
+    )
+      .bind(params.projectId, params.organizationId, params.environmentName, params.cloudflareAccountId || '')
+      .first<WranglerConfigRow>(),
+    loadProjectFilesForAnalysis(env, params.organizationId, params.projectId),
+  ]);
+
+  const effective = resolveEffectiveBindings(
+    bindingsRes.results,
+    params.environmentName,
+    params.cloudflareAccountId
+  );
+
+  const routes = parseJsonArray<WranglerConfigRow extends never ? never : { pattern: string; zone_name?: string; zone_id?: string; custom_domain?: boolean }>(
+    configRow?.routes_json
+  );
+  const customDomains = parseJsonArray<string>(configRow?.custom_domains_json);
+  const preservedUnknown = parseJsonObject(configRow?.preserved_unknown_json);
+  const migrations = parseJsonArray<WranglerDoMigration>(configRow?.do_migrations_json);
+  const queuesConsumers = parseJsonArray<WranglerQueueConsumer>(configRow?.queues_consumers_json);
+  const buildParsed = parseJsonObject(configRow?.build_config_json);
+  const assetsParsed = parseJsonObject(configRow?.assets_config_json);
+
+  const vars: Record<string, string> = {};
+  const secretNames: string[] = [];
+  const d1_databases: NormalizedWranglerConfig['d1_databases'] = [];
+  const kv_namespaces: NormalizedWranglerConfig['kv_namespaces'] = [];
+  const r2_buckets: NormalizedWranglerConfig['r2_buckets'] = [];
+  const durable_objects: NormalizedWranglerConfig['durable_objects'] = [];
+  const queues_producers: NormalizedWranglerConfig['queues_producers'] = [];
+  const services: NormalizedWranglerConfig['services'] = [];
+
+  for (const b of effective) {
+    const meta = parseJsonObject(b.metadata_json);
+    if (b.binding_type === 'plain_text') {
+      vars[b.binding_name] = b.plain_value || '';
+    } else if (b.binding_type === 'secret_text') {
+      secretNames.push(b.binding_name);
+    } else if (b.binding_type === 'd1') {
+      d1_databases.push({
+        binding: b.binding_name,
+        ...(typeof meta.database_name === 'string' && meta.database_name ? { database_name: meta.database_name } : {}),
+        ...(b.resource_id ? { database_id: b.resource_id } : {}),
+      });
+    } else if (b.binding_type === 'kv_namespace') {
+      kv_namespaces.push({
+        binding: b.binding_name,
+        ...(b.resource_id ? { id: b.resource_id } : {}),
+      });
+    } else if (b.binding_type === 'r2_bucket') {
+      r2_buckets.push({
+        binding: b.binding_name,
+        bucket_name: b.resource_id || (typeof meta.bucket_name === 'string' ? meta.bucket_name : undefined),
+      });
+    } else if (b.binding_type === 'durable_object_namespace') {
+      durable_objects.push({
+        name: b.binding_name,
+        class_name: typeof meta.class_name === 'string' && meta.class_name ? meta.class_name : b.resource_id || 'DurableObject',
+        ...(typeof meta.script_name === 'string' && meta.script_name ? { script_name: meta.script_name } : {}),
+      });
+    } else if (b.binding_type === 'queue') {
+      queues_producers.push({
+        binding: b.binding_name,
+        queue: b.resource_id || (typeof meta.queue_name === 'string' ? meta.queue_name : b.binding_name.toLowerCase()),
+      });
+    } else if (b.binding_type === 'service') {
+      services.push({
+        binding: b.binding_name,
+        service: b.resource_id || project.slug,
+        ...(typeof meta.environment === 'string' && meta.environment ? { environment: meta.environment } : {}),
+      });
+    }
+  }
+
+  const format: WranglerFormat =
+    params.format || (configRow?.config_format === 'jsonc' ? 'jsonc' : 'toml');
+
+  const normalized: NormalizedWranglerConfig = {
+    format,
+    name: project.slug,
+    main: project.main_module,
+    compatibility_date: configRow?.compatibility_date || project.compatibility_date,
+    compatibility_flags: configRow?.compatibility_flags_json
+      ? parseJsonArray<string>(configRow.compatibility_flags_json)
+      : parseJsonArray<string>(project.compatibility_flags_json),
+    observability_enabled:
+      configRow?.observability_enabled !== null && configRow?.observability_enabled !== undefined
+        ? configRow.observability_enabled === 1
+        : project.observability_enabled === 1,
+    account_id: null,
+    routes: routes.map((r) => (typeof r === 'string' ? { pattern: r } : r)),
+    custom_domains: customDomains,
+    d1_databases,
+    kv_namespaces,
+    r2_buckets,
+    durable_objects,
+    migrations,
+    queues_producers,
+    queues_consumers: queuesConsumers,
+    services,
+    vars,
+    secret_names: secretNames,
+    build: Object.keys(buildParsed).length > 0 ? (buildParsed as NormalizedWranglerConfig['build']) : null,
+    assets: Object.keys(assetsParsed).length > 0 ? (assetsParsed as NormalizedWranglerConfig['assets']) : null,
+    environments: {},
+    preservedUnknown,
+  };
+
+  const renderedToml = serializeWranglerConfig(normalized, {
+    format: 'toml',
+    secretNames,
+  });
+  const renderedJsonc = serializeWranglerConfig(normalized, {
+    format: 'jsonc',
+    existingRawText: configRow?.config_format === 'jsonc' ? configRow.raw_config_text : null,
+    secretNames,
+  });
+  const renderedText = format === 'jsonc' ? renderedJsonc : renderedToml;
+
+  const validation = validateNormalizedWranglerConfig(normalized, {
+    projectFiles: files,
+    targetEnvironment: params.environmentName,
+  });
+
+  // Saved vs Deployed comparison
+  const savedHash = sha256Hex(
+    JSON.stringify({
+      mainModule: normalized.main,
+      compatibilityDate: normalized.compatibility_date,
+      compatibilityFlags: normalized.compatibility_flags,
+      observabilityEnabled: normalized.observability_enabled,
+      migrations: normalized.migrations,
+      bindingsCount: effective.length,
+      vars: normalized.vars,
+      secretNames,
+    })
+  );
+  const deployedSnap = configRow?.last_deployed_snapshot_json
+    ? parseJsonObject(configRow.last_deployed_snapshot_json)
+    : null;
+  let syncStatus: 'saved_only' | 'deployed' | 'drift' = 'saved_only';
+  if (configRow?.last_deployed_at) {
+    syncStatus = configRow.sync_status === 'deployed' && deployedSnap ? 'deployed' : 'drift';
+    if (
+      deployedSnap &&
+      (deployedSnap.mainModule !== normalized.main ||
+        deployedSnap.compatibilityDate !== normalized.compatibility_date ||
+        JSON.stringify(deployedSnap.compatibilityFlags || []) !== JSON.stringify(normalized.compatibility_flags) ||
+        Boolean(deployedSnap.observabilityEnabled) !== Boolean(normalized.observability_enabled))
+    ) {
+      syncStatus = 'drift';
+    }
+  }
+  void savedHash;
+
+  return {
+    project,
+    configRow,
+    normalized,
+    renderedText,
+    renderedToml,
+    renderedJsonc,
+    validation,
+    syncState: {
+      status: syncStatus,
+      lastSavedAt: configRow?.updated_at || null,
+      lastDeployedAt: configRow?.last_deployed_at || null,
+      savedVsDeployedDiff:
+        configRow?.last_deployed_snapshot_json && configRow?.last_saved_snapshot_json
+          ? computeWranglerDiff(configRow.last_deployed_snapshot_json, configRow.last_saved_snapshot_json)
+          : null,
+    },
+    files,
+    bindings: bindingsRes.results,
+  };
+}
+
+export async function applyNormalizedWranglerConfig(
+  env: WorkerEnv,
+  params: {
+    organizationId: string;
+    projectId: string;
+    userId: string;
+    environmentName: string;
+    cloudflareAccountId?: string | null;
+    config: NormalizedWranglerConfig;
+    rawConfigText?: string | null;
+    replaceBindings?: boolean;
+    secretsToSet?: Record<string, string>;
+    ipAddress?: string;
+    canWriteSecrets?: boolean;
+  }
+): Promise<{
+  savedEnvironment: string;
+  bindingsSaved: number;
+  bindingsRemoved: number;
+  validation: WranglerValidationResult;
+}> {
+  const now = new Date().toISOString();
+  const files = await loadProjectFilesForAnalysis(env, params.organizationId, params.projectId);
+  const validation = validateNormalizedWranglerConfig(params.config, {
+    projectFiles: files,
+    targetEnvironment: params.environmentName,
+  });
+
+  if (!validation.valid) {
+    throw new Error(`Configuration validation failed: ${validation.errors.join(' ')}`);
+  }
+
+  // Determine target environment values (top-level or env.<name>)
+  const envOverride = params.config.environments[params.environmentName];
+  const compatDate = envOverride?.compatibility_date || params.config.compatibility_date || '2026-01-01';
+  const compatFlags = envOverride?.compatibility_flags || params.config.compatibility_flags || [];
+  const obsEnabled =
+    envOverride?.observability_enabled !== undefined && envOverride.observability_enabled !== null
+      ? envOverride.observability_enabled
+      : params.config.observability_enabled !== null
+        ? params.config.observability_enabled
+        : true;
+
+  // Update project base settings if editing production / default environment
+  if (params.environmentName === 'production') {
+    await env.DB.prepare(
+      `UPDATE worker_projects SET
+        main_module = COALESCE(?, main_module),
+        compatibility_date = ?,
+        compatibility_flags_json = ?,
+        observability_enabled = ?,
+        updated_at = ?
+       WHERE id = ? AND organization_id = ?`
+    )
+      .bind(
+        params.config.main || null,
+        compatDate,
+        JSON.stringify(compatFlags),
+        obsEnabled ? 1 : 0,
+        now,
+        params.projectId,
+        params.organizationId
+      )
+      .run();
+  }
+
+  const routes = envOverride?.routes.length ? envOverride.routes : params.config.routes;
+  const customDomains = envOverride?.custom_domains.length
+    ? envOverride.custom_domains
+    : params.config.custom_domains;
+  const preservedUnknown = {
+    ...(params.config.preservedUnknown || {}),
+    ...(envOverride?.preservedUnknown && Object.keys(envOverride.preservedUnknown).length > 0
+      ? { __envPreserved: envOverride.preservedUnknown }
+      : {}),
+  };
+
+  const rawRendered =
+    params.rawConfigText ||
+    serializeWranglerConfig(params.config, {
+      format: params.config.format,
+      secretNames: params.config.secret_names,
+    });
+
+  const savedSnapshotJson = JSON.stringify(
+    {
+      mainModule: envOverride?.main || params.config.main,
+      compatibilityDate: compatDate,
+      compatibilityFlags: compatFlags,
+      observabilityEnabled: obsEnabled,
+      routes,
+      customDomains,
+      migrations: params.config.migrations,
+      queuesConsumers: params.config.queues_consumers,
+      build: params.config.build,
+      assets: params.config.assets,
+    },
+    null,
+    2
+  );
+
+  const existingCfg = await env.DB.prepare(
+    `SELECT id, last_deployed_at FROM worker_configurations
+     WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+       AND (cloudflare_account_id IS ? OR (? IS NULL AND cloudflare_account_id IS NULL))`
+  )
+    .bind(
+      params.projectId,
+      params.organizationId,
+      params.environmentName,
+      params.cloudflareAccountId || null,
+      params.cloudflareAccountId || null
+    )
+    .first<{ id: string; last_deployed_at: string | null }>();
+
+  const nextSyncStatus = existingCfg?.last_deployed_at ? 'drift' : 'saved_only';
+
+  if (existingCfg) {
+    await env.DB.prepare(
+      `UPDATE worker_configurations SET
+        compatibility_date = ?, compatibility_flags_json = ?, observability_enabled = ?,
+        routes_json = ?, custom_domains_json = ?, config_format = ?, raw_config_text = ?,
+        preserved_unknown_json = ?, durable_objects_json = ?, do_migrations_json = ?,
+        queues_consumers_json = ?, build_config_json = ?, assets_config_json = ?,
+        validation_json = ?, last_saved_snapshot_json = ?, sync_status = ?, updated_at = ?
+       WHERE id = ? AND organization_id = ?`
+    )
+      .bind(
+        compatDate,
+        JSON.stringify(compatFlags),
+        obsEnabled ? 1 : 0,
+        JSON.stringify(routes),
+        JSON.stringify(customDomains),
+        params.config.format,
+        rawRendered,
+        JSON.stringify(preservedUnknown),
+        JSON.stringify(envOverride?.durable_objects.length ? envOverride.durable_objects : params.config.durable_objects),
+        JSON.stringify(params.config.migrations),
+        JSON.stringify(envOverride?.queues_consumers.length ? envOverride.queues_consumers : params.config.queues_consumers),
+        JSON.stringify(params.config.build || {}),
+        JSON.stringify(params.config.assets || {}),
+        JSON.stringify(validation),
+        savedSnapshotJson,
+        nextSyncStatus,
+        now,
+        existingCfg.id,
+        params.organizationId
+      )
+      .run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO worker_configurations (
+        id, organization_id, project_id, environment_name, cloudflare_account_id,
+        compatibility_date, compatibility_flags_json, observability_enabled,
+        routes_json, custom_domains_json, config_format, raw_config_text,
+        preserved_unknown_json, durable_objects_json, do_migrations_json,
+        queues_consumers_json, build_config_json, assets_config_json,
+        validation_json, last_saved_snapshot_json, sync_status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        generateUuid(),
+        params.organizationId,
+        params.projectId,
+        params.environmentName,
+        params.cloudflareAccountId || null,
+        compatDate,
+        JSON.stringify(compatFlags),
+        obsEnabled ? 1 : 0,
+        JSON.stringify(routes),
+        JSON.stringify(customDomains),
+        params.config.format,
+        rawRendered,
+        JSON.stringify(preservedUnknown),
+        JSON.stringify(envOverride?.durable_objects.length ? envOverride.durable_objects : params.config.durable_objects),
+        JSON.stringify(params.config.migrations),
+        JSON.stringify(envOverride?.queues_consumers.length ? envOverride.queues_consumers : params.config.queues_consumers),
+        JSON.stringify(params.config.build || {}),
+        JSON.stringify(params.config.assets || {}),
+        JSON.stringify(validation),
+        savedSnapshotJson,
+        'saved_only',
+        now,
+        now
+      )
+      .run();
+  }
+
+  // Upsert bindings from config without ever deleting secrets
+  const d1List = envOverride?.d1_databases.length ? envOverride.d1_databases : params.config.d1_databases;
+  const kvList = envOverride?.kv_namespaces.length ? envOverride.kv_namespaces : params.config.kv_namespaces;
+  const r2List = envOverride?.r2_buckets.length ? envOverride.r2_buckets : params.config.r2_buckets;
+  const doList = envOverride?.durable_objects.length ? envOverride.durable_objects : params.config.durable_objects;
+  const qProducers = envOverride?.queues_producers.length
+    ? envOverride.queues_producers
+    : params.config.queues_producers;
+  const svcList = envOverride?.services.length ? envOverride.services : params.config.services;
+  const varsObj = envOverride && Object.keys(envOverride.vars).length > 0 ? envOverride.vars : params.config.vars;
+
+  const incomingBindings: Array<{
+    bindingType: string;
+    bindingName: string;
+    plainValue: string | null;
+    resourceId: string | null;
+    metadata: Record<string, unknown>;
+  }> = [];
+
+  for (const d of d1List) {
+    incomingBindings.push({
+      bindingType: 'd1',
+      bindingName: d.binding,
+      plainValue: null,
+      resourceId: d.database_id || null,
+      metadata: {
+        ...(d.database_name ? { database_name: d.database_name } : {}),
+        ...(d.preview_database_id ? { preview_database_id: d.preview_database_id } : {}),
+      },
+    });
+  }
+  for (const k of kvList) {
+    incomingBindings.push({
+      bindingType: 'kv_namespace',
+      bindingName: k.binding,
+      plainValue: null,
+      resourceId: k.id || null,
+      metadata: k.preview_id ? { preview_id: k.preview_id } : {},
+    });
+  }
+  for (const r of r2List) {
+    incomingBindings.push({
+      bindingType: 'r2_bucket',
+      bindingName: r.binding,
+      plainValue: null,
+      resourceId: r.bucket_name || null,
+      metadata: {
+        ...(r.bucket_name ? { bucket_name: r.bucket_name } : {}),
+        ...(r.preview_bucket_name ? { preview_bucket_name: r.preview_bucket_name } : {}),
+      },
+    });
+  }
+  for (const dob of doList) {
+    incomingBindings.push({
+      bindingType: 'durable_object_namespace',
+      bindingName: dob.name,
+      plainValue: null,
+      resourceId: dob.class_name,
+      metadata: {
+        class_name: dob.class_name,
+        ...(dob.script_name ? { script_name: dob.script_name } : {}),
+        ...(dob.environment ? { environment: dob.environment } : {}),
+      },
+    });
+  }
+  for (const qp of qProducers) {
+    incomingBindings.push({
+      bindingType: 'queue',
+      bindingName: qp.binding,
+      plainValue: null,
+      resourceId: qp.queue,
+      metadata: {
+        queue_name: qp.queue,
+        ...(qp.delivery_delay !== undefined ? { delivery_delay: qp.delivery_delay } : {}),
+      },
+    });
+  }
+  for (const svc of svcList) {
+    incomingBindings.push({
+      bindingType: 'service',
+      bindingName: svc.binding,
+      plainValue: null,
+      resourceId: svc.service,
+      metadata: svc.environment ? { environment: svc.environment } : {},
+    });
+  }
+  for (const [k, v] of Object.entries(varsObj)) {
+    incomingBindings.push({
+      bindingType: 'plain_text',
+      bindingName: k,
+      plainValue: v,
+      resourceId: null,
+      metadata: {},
+    });
+  }
+
+  let bindingsSaved = 0;
+  for (const item of incomingBindings) {
+    const existingRow = await env.DB.prepare(
+      `SELECT id FROM worker_bindings
+       WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+         AND (cloudflare_account_id IS ? OR (? IS NULL AND cloudflare_account_id IS NULL))
+         AND binding_name = ?`
+    )
+      .bind(
+        params.projectId,
+        params.organizationId,
+        params.environmentName,
+        params.cloudflareAccountId || null,
+        params.cloudflareAccountId || null,
+        item.bindingName
+      )
+      .first<{ id: string }>();
+
+    if (existingRow) {
+      await env.DB.prepare(
+        `UPDATE worker_bindings SET
+          binding_type = ?, plain_value = ?, resource_id = ?, metadata_json = ?,
+          requires_remote_approval = 1, approved_at = COALESCE(approved_at, ?), updated_at = ?
+         WHERE id = ? AND organization_id = ?`
+      )
+        .bind(
+          item.bindingType,
+          item.plainValue,
+          item.resourceId,
+          JSON.stringify(item.metadata),
+          now,
+          now,
+          existingRow.id,
+          params.organizationId
+        )
+        .run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO worker_bindings (
+          id, organization_id, project_id, environment_name, cloudflare_account_id,
+          binding_type, binding_name, plain_value, encrypted_value, value_iv,
+          key_version, resource_id, metadata_json, requires_remote_approval, approved_at,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'v1', ?, ?, 1, ?, ?, ?)`
+      )
+        .bind(
+          generateUuid(),
+          params.organizationId,
+          params.projectId,
+          params.environmentName,
+          params.cloudflareAccountId || null,
+          item.bindingType,
+          item.bindingName,
+          item.plainValue,
+          item.resourceId,
+          JSON.stringify(item.metadata),
+          now,
+          now,
+          now
+        )
+        .run();
+    }
+    bindingsSaved++;
+  }
+
+  // Optional write-only secrets supplied explicitly during import
+  if (params.secretsToSet && Object.keys(params.secretsToSet).length > 0) {
+    if (!params.canWriteSecrets) {
+      throw new Error('Permission "projects.secrets" is required to save secret bindings.');
+    }
+    const encKey = getEncryptionKey(env);
+    const keyVersion = env.ENCRYPTION_KEY_VERSION || 'v1';
+    for (const [secName, secValue] of Object.entries(params.secretsToSet)) {
+      if (!secValue) continue;
+      const enc = await encryptSecret(secValue, encKey);
+      const existingSec = await env.DB.prepare(
+        `SELECT id FROM worker_bindings
+         WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+           AND (cloudflare_account_id IS ? OR (? IS NULL AND cloudflare_account_id IS NULL))
+           AND binding_name = ?`
+      )
+        .bind(
+          params.projectId,
+          params.organizationId,
+          params.environmentName,
+          params.cloudflareAccountId || null,
+          params.cloudflareAccountId || null,
+          secName
+        )
+        .first<{ id: string }>();
+      if (existingSec) {
+        await env.DB.prepare(
+          `UPDATE worker_bindings SET binding_type = 'secret_text', plain_value = NULL,
+            encrypted_value = ?, value_iv = ?, key_version = ?, updated_at = ?
+           WHERE id = ? AND organization_id = ?`
+        )
+          .bind(enc.ciphertext, enc.iv, keyVersion, now, existingSec.id, params.organizationId)
+          .run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO worker_bindings (
+            id, organization_id, project_id, environment_name, cloudflare_account_id,
+            binding_type, binding_name, plain_value, encrypted_value, value_iv,
+            key_version, resource_id, metadata_json, requires_remote_approval, approved_at,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'secret_text', ?, NULL, ?, ?, ?, NULL, '{}', 0, ?, ?, ?)`
+        )
+          .bind(
+            generateUuid(),
+            params.organizationId,
+            params.projectId,
+            params.environmentName,
+            params.cloudflareAccountId || null,
+            secName,
+            enc.ciphertext,
+            enc.iv,
+            keyVersion,
+            now,
+            now,
+            now
+          )
+          .run();
+      }
+      bindingsSaved++;
+    }
+  }
+
+  let bindingsRemoved = 0;
+  if (params.replaceBindings) {
+    const keepNames = new Set(incomingBindings.map((i) => i.bindingName));
+    const currentRows = await env.DB.prepare(
+      `SELECT id, binding_name, binding_type FROM worker_bindings
+       WHERE project_id = ? AND organization_id = ? AND environment_name = ?
+         AND (cloudflare_account_id IS ? OR (? IS NULL AND cloudflare_account_id IS NULL))`
+    )
+      .bind(
+        params.projectId,
+        params.organizationId,
+        params.environmentName,
+        params.cloudflareAccountId || null,
+        params.cloudflareAccountId || null
+      )
+      .all<{ id: string; binding_name: string; binding_type: string }>();
+
+    for (const row of currentRows.results) {
+      if (row.binding_type === 'secret_text') continue; // Never drop encrypted secrets implicitly on config import
+      if (!keepNames.has(row.binding_name)) {
+        await env.DB.prepare(
+          `DELETE FROM worker_bindings WHERE id = ? AND organization_id = ?`
+        )
+          .bind(row.id, params.organizationId)
+          .run();
+        bindingsRemoved++;
+      }
+    }
+  }
+
+  await recordAuditLog(env, {
+    organizationId: params.organizationId,
+    actorUserId: params.userId,
+    action: 'project.wrangler_config_saved',
+    resourceType: 'worker_project',
+    resourceId: params.projectId,
+    status: 'success',
+    ipAddress: params.ipAddress,
+    details: {
+      environmentName: params.environmentName,
+      format: params.config.format,
+      bindingsSaved,
+      bindingsRemoved,
+    },
+  });
+
+  return {
+    savedEnvironment: params.environmentName,
+    bindingsSaved,
+    bindingsRemoved,
+    validation,
+  };
 }
 
 export async function verifyDeploymentEndpointHealth(
@@ -958,7 +2408,6 @@ export async function maybeRunLocalWranglerDeploy(
     };
   }
 
-  // Indirect dynamic imports keep edge Worker bundles cleanly tree-shaken while running under Node.js
   const dynImport = (specifier: string) =>
     (Function('s', 'return import(s)') as (s: string) => Promise<unknown>)(specifier);
   const cp = (await dynImport('node:child_process')) as typeof import('node:child_process');

@@ -47,6 +47,10 @@ const ALLOWED_EXTENSIONS = new Set([
   '.sql',
   '.wasm',
   '.toml',
+  '.jsonc',
+  '.yaml',
+  '.yml',
+  '.lock',
 ]);
 
 function readConfiguredEncryptionKey(env: Partial<WorkerEnv> | undefined): string | undefined {
