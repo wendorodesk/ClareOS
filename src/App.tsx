@@ -31,6 +31,7 @@ const OrganizationsView = lazy(() => import('./components/OrganizationsView').th
 const OverviewView = lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })));
 const ProjectsView = lazy(() => import('./components/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const ResourcesView = lazy(() => import('./components/ResourcesView').then((m) => ({ default: m.ResourcesView })));
+const SecurityCenterView = lazy(() => import('./components/SecurityCenterView').then((m) => ({ default: m.SecurityCenterView })));
 const WorkerProxyView = lazy(() => import('./components/WorkerProxyView').then((m) => ({ default: m.WorkerProxyView })));
 const WorkersView = lazy(() => import('./components/WorkersView').then((m) => ({ default: m.WorkersView })));
 import {
@@ -1238,6 +1239,15 @@ function AppShell() {
             <OrganizationsView
               currentUser={user}
               onSwitchedOrganization={refreshWorkspace}
+              onOpenDoc={openDoc}
+            />
+          )}
+
+          {activeTab === 'security_center' && (
+            <SecurityCenterView
+              accounts={accounts}
+              userRole={user.role}
+              userPermissions={user.permissions}
               onOpenDoc={openDoc}
             />
           )}

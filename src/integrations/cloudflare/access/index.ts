@@ -311,6 +311,20 @@ export async function listAccessApplications(env: Pick<WorkerEnv, 'fetchImpl'>, 
   }
 }
 
+export async function getAccessApplication(
+  env: Pick<WorkerEnv, 'fetchImpl'>,
+  token: string,
+  accountId: string,
+  appId: string
+) {
+  const res = await cloudflareJsonRequest<Record<string, unknown>>(
+    env,
+    token,
+    `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}`
+  );
+  return res.result;
+}
+
 export async function createAccessApplication(
   env: Pick<WorkerEnv, 'fetchImpl'>,
   token: string,
@@ -341,6 +355,37 @@ export async function createAccessApplication(
   return res.result;
 }
 
+export async function updateAccessApplication(
+  env: Pick<WorkerEnv, 'fetchImpl'>,
+  token: string,
+  accountId: string,
+  appId: string,
+  input: {
+    name: string;
+    domain: string;
+    type?: 'self_hosted' | 'saas' | 'ssh' | 'vnc' | 'app_launcher' | 'warp' | 'biso' | 'bookmark' | 'dash_sso';
+    sessionDuration?: string;
+    allowedIdps?: string[];
+  }
+) {
+  const res = await cloudflareJsonRequest<Record<string, unknown>>(
+    env,
+    token,
+    `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: input.name.trim(),
+        domain: input.domain.trim(),
+        type: input.type ?? 'self_hosted',
+        session_duration: input.sessionDuration ?? '24h',
+        ...(input.allowedIdps ? { allowed_idps: input.allowedIdps } : {}),
+      }),
+    }
+  );
+  return res.result;
+}
+
 export async function deleteAccessApplication(
   env: Pick<WorkerEnv, 'fetchImpl'>,
   token: string,
@@ -354,6 +399,95 @@ export async function deleteAccessApplication(
     { method: 'DELETE' }
   );
   return res.result;
+}
+
+export interface AccessPolicyValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+const KNOWN_ACCESS_SELECTOR_KEYS = new Set([
+  'email',
+  'email_domain',
+  'email_list',
+  'everyone',
+  'ip',
+  'ip_list',
+  'geo',
+  'country',
+  'group',
+  'service_token',
+  'any_valid_service_token',
+  'certificate',
+  'common_name',
+  'auth_method',
+  'okta',
+  'azureAD',
+  'google',
+  'github',
+  'saml',
+  'oidc',
+]);
+
+export function validateAccessPolicyInput(input: {
+  name: string;
+  decision: 'allow' | 'deny' | 'non_identity' | 'bypass';
+  include: Array<Record<string, unknown>>;
+  exclude?: Array<Record<string, unknown>>;
+  require?: Array<Record<string, unknown>>;
+  precedence?: number;
+}): AccessPolicyValidationResult {
+  const errors: string[] = [];
+  if (!input.name || input.name.trim().length < 2) {
+    errors.push('Policy name must be at least 2 characters.');
+  }
+  if (!Array.isArray(input.include) || input.include.length === 0) {
+    errors.push('At least one include rule is required on an Access policy.');
+  } else {
+    for (let i = 0; i < input.include.length; i++) {
+      const rule = input.include[i];
+      if (!rule || typeof rule !== 'object' || Object.keys(rule).length === 0) {
+        errors.push(`Include rule #${i + 1} must specify at least one selector.`);
+        continue;
+      }
+      for (const [key, val] of Object.entries(rule)) {
+        if (!KNOWN_ACCESS_SELECTOR_KEYS.has(key)) {
+          errors.push(`Unsupported Access selector "${key}" in include rule #${i + 1}.`);
+        }
+        if (key === 'email') {
+          const emailVal = typeof (val as { email?: unknown })?.email === 'string' ? (val as { email: string }).email.trim() : '';
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+            errors.push(`Include rule #${i + 1} requires a valid email address.`);
+          }
+        }
+        if (key === 'email_domain') {
+          const domVal = typeof (val as { domain?: unknown })?.domain === 'string' ? (val as { domain: string }).domain.trim() : '';
+          if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domVal)) {
+            errors.push(`Include rule #${i + 1} requires a valid email domain (for example company.com).`);
+          }
+        }
+        if (key === 'ip') {
+          const ipVal = typeof (val as { ip?: unknown })?.ip === 'string' ? (val as { ip: string }).ip.trim() : '';
+          if (!ipVal) {
+            errors.push(`Include rule #${i + 1} requires a valid IP/CIDR value.`);
+          }
+        }
+        if (key === 'geo' || key === 'country') {
+          const cc =
+            typeof (val as { country_code?: unknown })?.country_code === 'string'
+              ? (val as { country_code: string }).country_code.trim()
+              : '';
+          if (!/^[A-Z]{2}$/i.test(cc)) {
+            errors.push(`Include rule #${i + 1} requires a 2-letter ISO country code.`);
+          }
+        }
+      }
+    }
+  }
+  if (input.precedence !== undefined && (!Number.isInteger(input.precedence) || input.precedence < 1 || input.precedence > 1000)) {
+    errors.push('Policy precedence must be an integer between 1 and 1000.');
+  }
+  return { valid: errors.length === 0, errors };
 }
 
 export async function listAccessPolicies(
@@ -384,6 +518,10 @@ export async function createAccessPolicy(
     precedence?: number;
   }
 ) {
+  const validation = validateAccessPolicyInput(input);
+  if (!validation.valid) {
+    throw new CloudflareApiException(validation.errors[0] || 'Invalid Access policy payload', 400);
+  }
   const res = await cloudflareJsonRequest<Record<string, unknown>>(
     env,
     token,
@@ -403,6 +541,102 @@ export async function createAccessPolicy(
   return res.result;
 }
 
+export async function updateAccessPolicy(
+  env: Pick<WorkerEnv, 'fetchImpl'>,
+  token: string,
+  accountId: string,
+  appId: string,
+  policyId: string,
+  input: {
+    name: string;
+    decision: 'allow' | 'deny' | 'non_identity' | 'bypass';
+    include: Array<Record<string, unknown>>;
+    exclude?: Array<Record<string, unknown>>;
+    require?: Array<Record<string, unknown>>;
+    precedence?: number;
+  }
+) {
+  const validation = validateAccessPolicyInput(input);
+  if (!validation.valid) {
+    throw new CloudflareApiException(validation.errors[0] || 'Invalid Access policy payload', 400);
+  }
+  const res = await cloudflareJsonRequest<Record<string, unknown>>(
+    env,
+    token,
+    `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}/policies/${encodeURIComponent(policyId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: input.name.trim(),
+        decision: input.decision,
+        include: input.include,
+        exclude: input.exclude ?? [],
+        require: input.require ?? [],
+        precedence: input.precedence ?? 1,
+      }),
+    }
+  );
+  return res.result;
+}
+
+export async function deleteAccessPolicy(
+  env: Pick<WorkerEnv, 'fetchImpl'>,
+  token: string,
+  accountId: string,
+  appId: string,
+  policyId: string
+) {
+  const res = await cloudflareJsonRequest<Record<string, unknown>>(
+    env,
+    token,
+    `/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}/policies/${encodeURIComponent(policyId)}`,
+    { method: 'DELETE' }
+  );
+  return res.result;
+}
+
+export interface SanitizedAccessIdentityProvider {
+  id: string;
+  name: string;
+  type: string;
+  hasClientSecret: boolean;
+  hasScimSecret: boolean;
+  scimEnabled: boolean;
+  configuredSummary: Record<string, string | boolean>;
+}
+
+const SECRET_KEY_PATTERN = /secret|token|password|private_key|cert|key$/i;
+
+export function sanitizeAccessIdentityProvider(raw: unknown): SanitizedAccessIdentityProvider {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const config = (obj.config && typeof obj.config === 'object' ? obj.config : {}) as Record<string, unknown>;
+  const scim = (obj.scim_config && typeof obj.scim_config === 'object' ? obj.scim_config : {}) as Record<string, unknown>;
+
+  let hasClientSecret = false;
+  const configuredSummary: Record<string, string | boolean> = {};
+  for (const [k, v] of Object.entries(config)) {
+    if (SECRET_KEY_PATTERN.test(k)) {
+      if (v) hasClientSecret = true;
+      continue;
+    }
+    if (typeof v === 'string' && v.trim()) {
+      configuredSummary[k] = v;
+    } else if (typeof v === 'boolean') {
+      configuredSummary[k] = v;
+    }
+  }
+
+  return {
+    id: String(obj.id || ''),
+    name: String(obj.name || 'Unnamed Identity Provider'),
+    type: String(obj.type || 'unknown'),
+    hasClientSecret,
+    hasScimSecret: Boolean(scim.secret || scim.scim_secret),
+    scimEnabled: Boolean(scim.enabled),
+    configuredSummary,
+  };
+}
+
 export async function listAccessIdentityProviders(
   env: Pick<WorkerEnv, 'fetchImpl'>,
   token: string,
@@ -413,5 +647,74 @@ export async function listAccessIdentityProviders(
     token,
     `/accounts/${encodeURIComponent(accountId)}/access/identity_providers`
   );
-  return Array.isArray(res.result) ? res.result : [];
+  const rawList = Array.isArray(res.result) ? res.result : [];
+  return rawList.map(sanitizeAccessIdentityProvider);
 }
+
+export function evaluateAccessAppVerification(
+  app: Record<string, unknown> | null,
+  policies: Array<Record<string, unknown>>
+): {
+  status: 'protected' | 'partially_configured' | 'not_configured' | 'configuration_error';
+  policyCount: number;
+  issues: string[];
+  warnings: string[];
+} {
+  const issues: string[] = [];
+  const warnings: string[] = [];
+
+  if (!app || !app.id) {
+    return {
+      status: 'configuration_error',
+      policyCount: 0,
+      issues: ['Access application record could not be loaded from Cloudflare.'],
+      warnings: [],
+    };
+  }
+
+  const domain = typeof app.domain === 'string' ? app.domain.trim() : '';
+  if (!domain) {
+    issues.push('Application is missing a protected hostname or domain.');
+  }
+
+  const policyCount = Array.isArray(policies) ? policies.length : 0;
+  if (policyCount === 0) {
+    issues.push('No Zero Trust Access policies are attached to this application yet.');
+    return {
+      status: 'not_configured',
+      policyCount: 0,
+      issues,
+      warnings,
+    };
+  }
+
+  const hasRestrictiveAllow = policies.some((p) => {
+    const decision = String(p.decision || '').toLowerCase();
+    if (decision !== 'allow') return false;
+    const include = Array.isArray(p.include) ? p.include : [];
+    const usesEveryoneOnly = include.length > 0 && include.every((r) => Boolean((r as { everyone?: unknown }).everyone));
+    return !usesEveryoneOnly;
+  });
+
+  const hasBypassEveryone = policies.some((p) => {
+    const decision = String(p.decision || '').toLowerCase();
+    const include = Array.isArray(p.include) ? p.include : [];
+    return decision === 'bypass' && include.some((r) => Boolean((r as { everyone?: unknown }).everyone));
+  });
+
+  if (hasBypassEveryone) {
+    warnings.push('A "bypass everyone" policy is present — traffic matching that rule skips Access authentication.');
+  }
+  if (!hasRestrictiveAllow) {
+    warnings.push('No identity-restricted Allow policy found; verify your allow/bypass rules are intentional.');
+  }
+
+  if (issues.length > 0) {
+    return { status: 'configuration_error', policyCount, issues, warnings };
+  }
+  if (warnings.length > 0) {
+    return { status: 'partially_configured', policyCount, issues, warnings };
+  }
+  return { status: 'protected', policyCount, issues, warnings };
+}
+

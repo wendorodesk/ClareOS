@@ -1,4 +1,5 @@
 import { sha256Hex } from '../../../worker/crypto';
+import { decryptSecretWithEnv } from '../../../worker/security';
 import type { WorkerEnv } from '../../../worker/types';
 import { createCloudflareSdk, cloudflareJsonRequest, collectPaginated } from '../client';
 import { normalizeCloudflareError } from '../errors';
@@ -25,10 +26,20 @@ export function isTurnstileConfigured(env: Partial<WorkerEnv> | undefined): {
   };
 }
 
-function getAllowedTurnstileHostnames(env: Partial<WorkerEnv>, expectedHostname?: string): string[] {
+function getAllowedTurnstileHostnames(
+  env: Partial<WorkerEnv>,
+  expectedHostname?: string,
+  extraHostnames?: string[]
+): string[] {
   const allowed = new Set<string>();
   if (expectedHostname) {
     allowed.add(expectedHostname.toLowerCase());
+  }
+  if (Array.isArray(extraHostnames)) {
+    for (const part of extraHostnames) {
+      const h = part.trim().toLowerCase();
+      if (h) allowed.add(h);
+    }
   }
   const csv = env.TURNSTILE_ALLOWED_HOSTNAMES;
   if (csv) {
@@ -47,14 +58,79 @@ function getAllowedTurnstileHostnames(env: Partial<WorkerEnv>, expectedHostname?
   return Array.from(allowed);
 }
 
-export async function verifyTurnstileToken(
-  env: Pick<WorkerEnv, 'DB' | 'fetchImpl' | 'CLOUDFLARE_TURNSTILE_SECRET_KEY' | 'CLOUDFLARE_TURNSTILE_SITE_KEY' | 'TURNSTILE_ENABLED' | 'TURNSTILE_ALLOWED_HOSTNAMES' | 'APP_URL'>,
-  params: TurnstileVerifyParams
-): Promise<TurnstileVerifyResult> {
-  const cfg = isTurnstileConfigured(env);
-  const secret = env.CLOUDFLARE_TURNSTILE_SECRET_KEY?.trim();
+export async function resolveOrgTurnstileSecret(
+  env: WorkerEnv,
+  organizationId: string
+): Promise<{
+  configured: boolean;
+  enabled: boolean;
+  siteKey: string | null;
+  secretKey: string | null;
+  allowedHostnames: string[];
+}> {
+  const row = await env.DB.prepare(
+    `SELECT enabled, site_key, encrypted_secret_key, secret_key_iv, allowed_hostnames_json
+     FROM cloudflare_turnstile_configs WHERE organization_id = ?`
+  )
+    .bind(organizationId)
+    .first<{
+      enabled: number;
+      site_key: string;
+      encrypted_secret_key: string | null;
+      secret_key_iv: string | null;
+      allowed_hostnames_json: string;
+    }>()
+    .catch(() => null);
 
-  if (!cfg.enabled) {
+  if (!row) {
+    const envCfg = isTurnstileConfigured(env);
+    return {
+      configured: Boolean(envCfg.siteKey && envCfg.hasSecret),
+      enabled: envCfg.enabled,
+      siteKey: envCfg.siteKey,
+      secretKey: env.CLOUDFLARE_TURNSTILE_SECRET_KEY?.trim() || null,
+      allowedHostnames: [],
+    };
+  }
+
+  let secretKey: string | null = null;
+  if (row.encrypted_secret_key && row.secret_key_iv) {
+    secretKey = await decryptSecretWithEnv(row.encrypted_secret_key, row.secret_key_iv, env);
+  }
+  let allowedHostnames: string[] = [];
+  try {
+    const parsed = JSON.parse(row.allowed_hostnames_json || '[]');
+    if (Array.isArray(parsed)) {
+      allowedHostnames = parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    }
+  } catch {
+    allowedHostnames = [];
+  }
+
+  return {
+    configured: Boolean(row.site_key && secretKey),
+    enabled: row.enabled === 1,
+    siteKey: row.site_key || null,
+    secretKey,
+    allowedHostnames,
+  };
+}
+
+export async function verifyTurnstileWithSecret(
+  env: Pick<
+    WorkerEnv,
+    'DB' | 'fetchImpl' | 'TURNSTILE_ALLOWED_HOSTNAMES' | 'APP_URL'
+  >,
+  params: TurnstileVerifyParams,
+  options: {
+    secretKey: string | null | undefined;
+    enabled: boolean;
+    extraAllowedHostnames?: string[];
+  }
+): Promise<TurnstileVerifyResult> {
+  const secret = options.secretKey?.trim();
+
+  if (!options.enabled) {
     return { verified: true, bypassed: true };
   }
 
@@ -148,7 +224,7 @@ export async function verifyTurnstileToken(
     };
   }
 
-  const allowedHosts = getAllowedTurnstileHostnames(env, params.expectedHostname);
+  const allowedHosts = getAllowedTurnstileHostnames(env, params.expectedHostname, options.extraAllowedHostnames);
   if (allowedHosts.length > 0 && data.hostname) {
     const gotHost = data.hostname.toLowerCase();
     if (!allowedHosts.includes(gotHost)) {
@@ -162,7 +238,7 @@ export async function verifyTurnstileToken(
 
   if (data.challenge_ts) {
     const tsMs = Date.parse(data.challenge_ts);
-    if (Number.isFinite(tsMs) && Date.now() - tsMs > TURNSTILE_MAX_AGE_MS) {
+    if (!Number.isFinite(tsMs) || Date.now() - tsMs > TURNSTILE_MAX_AGE_MS) {
       return {
         verified: false,
         bypassed: false,
@@ -203,12 +279,65 @@ export async function verifyTurnstileToken(
   };
 }
 
+export async function verifyTurnstileToken(
+  env: Pick<
+    WorkerEnv,
+    | 'DB'
+    | 'fetchImpl'
+    | 'CLOUDFLARE_TURNSTILE_SECRET_KEY'
+    | 'CLOUDFLARE_TURNSTILE_SITE_KEY'
+    | 'TURNSTILE_ENABLED'
+    | 'TURNSTILE_ALLOWED_HOSTNAMES'
+    | 'APP_URL'
+  >,
+  params: TurnstileVerifyParams
+): Promise<TurnstileVerifyResult> {
+  const cfg = isTurnstileConfigured(env);
+  return verifyTurnstileWithSecret(env, params, {
+    secretKey: env.CLOUDFLARE_TURNSTILE_SECRET_KEY,
+    enabled: cfg.enabled,
+  });
+}
+
 // --- Turnstile Widget Management via Cloudflare SDK ---
+
+export interface SanitizedTurnstileWidget {
+  sitekey: string;
+  name: string;
+  mode: string;
+  domains: string[];
+  bot_fight_mode?: boolean;
+  clearance_level?: string;
+  region?: string;
+  created_on?: string;
+  modified_on?: string;
+  secretConfigured: boolean;
+}
+
+export function sanitizeTurnstileWidget(raw: unknown): SanitizedTurnstileWidget {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const domains = Array.isArray(obj.domains)
+    ? obj.domains.filter((d): d is string => typeof d === 'string')
+    : [];
+  return {
+    sitekey: String(obj.sitekey || ''),
+    name: String(obj.name || 'Turnstile Widget'),
+    mode: String(obj.mode || 'managed'),
+    domains,
+    ...(typeof obj.bot_fight_mode === 'boolean' ? { bot_fight_mode: obj.bot_fight_mode } : {}),
+    ...(typeof obj.clearance_level === 'string' ? { clearance_level: obj.clearance_level } : {}),
+    ...(typeof obj.region === 'string' ? { region: obj.region } : {}),
+    ...(typeof obj.created_on === 'string' ? { created_on: obj.created_on } : {}),
+    ...(typeof obj.modified_on === 'string' ? { modified_on: obj.modified_on } : {}),
+    secretConfigured: Boolean(obj.secret || obj.sitekey),
+  };
+}
 
 export async function listTurnstileWidgets(env: Pick<WorkerEnv, 'fetchImpl'>, token: string, accountId: string) {
   try {
     const sdk = createCloudflareSdk(token, env);
-    return await collectPaginated(sdk.turnstile.widgets.list({ account_id: accountId }));
+    const items = await collectPaginated(sdk.turnstile.widgets.list({ account_id: accountId }));
+    return items.map(sanitizeTurnstileWidget);
   } catch (err) {
     try {
       const res = await cloudflareJsonRequest<unknown[]>(
@@ -216,7 +345,7 @@ export async function listTurnstileWidgets(env: Pick<WorkerEnv, 'fetchImpl'>, to
         token,
         `/accounts/${encodeURIComponent(accountId)}/challenges/widgets`
       );
-      return Array.isArray(res.result) ? res.result : [];
+      return (Array.isArray(res.result) ? res.result : []).map(sanitizeTurnstileWidget);
     } catch {
       throw normalizeCloudflareError(err, 'Failed to list Turnstile widgets');
     }
@@ -231,16 +360,20 @@ export async function createTurnstileWidget(
     name: string;
     domains: string[];
     mode?: 'non-interactive' | 'invisible' | 'managed';
+    botFightMode?: boolean;
   }
 ) {
+  const domains = input.domains.map((d) => d.trim().toLowerCase()).filter(Boolean);
   try {
     const sdk = createCloudflareSdk(token, env);
-    return await sdk.turnstile.widgets.create({
+    const created = await sdk.turnstile.widgets.create({
       account_id: accountId,
       name: input.name.trim(),
-      domains: input.domains.map((d) => d.trim().toLowerCase()).filter(Boolean),
+      domains,
       mode: input.mode ?? 'managed',
+      ...(input.botFightMode !== undefined ? { bot_fight_mode: input.botFightMode } : {}),
     });
+    return sanitizeTurnstileWidget(created);
   } catch (err) {
     try {
       const res = await cloudflareJsonRequest<Record<string, unknown>>(
@@ -251,16 +384,47 @@ export async function createTurnstileWidget(
           method: 'POST',
           body: JSON.stringify({
             name: input.name.trim(),
-            domains: input.domains.map((d) => d.trim().toLowerCase()).filter(Boolean),
+            domains,
             mode: input.mode ?? 'managed',
+            ...(input.botFightMode !== undefined ? { bot_fight_mode: input.botFightMode } : {}),
           }),
         }
       );
-      return res.result;
+      return sanitizeTurnstileWidget(res.result);
     } catch {
       throw normalizeCloudflareError(err, 'Failed to create Turnstile widget');
     }
   }
+}
+
+export async function updateTurnstileWidget(
+  env: Pick<WorkerEnv, 'fetchImpl'>,
+  token: string,
+  accountId: string,
+  sitekey: string,
+  input: {
+    name: string;
+    domains: string[];
+    mode?: 'non-interactive' | 'invisible' | 'managed';
+    botFightMode?: boolean;
+  }
+) {
+  const domains = input.domains.map((d) => d.trim().toLowerCase()).filter(Boolean);
+  const res = await cloudflareJsonRequest<Record<string, unknown>>(
+    env,
+    token,
+    `/accounts/${encodeURIComponent(accountId)}/challenges/widgets/${encodeURIComponent(sitekey)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: input.name.trim(),
+        domains,
+        mode: input.mode ?? 'managed',
+        ...(input.botFightMode !== undefined ? { bot_fight_mode: input.botFightMode } : {}),
+      }),
+    }
+  );
+  return sanitizeTurnstileWidget(res.result);
 }
 
 export async function deleteTurnstileWidget(

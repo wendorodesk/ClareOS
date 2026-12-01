@@ -997,3 +997,185 @@ export interface DomainConnectionPlan {
   };
 }
 
+export type SecurityPostureStatus =
+  | 'protected'
+  | 'partially_configured'
+  | 'not_configured'
+  | 'unavailable'
+  | 'configuration_error';
+
+export type SecurityCenterSection =
+  | 'overview'
+  | 'firewall'
+  | 'ip_country'
+  | 'events'
+  | 'access'
+  | 'turnstile'
+  | 'configuration';
+
+export interface SecurityPillarPosture {
+  key: 'waf' | 'ip_country' | 'events' | 'access' | 'turnstile';
+  title: string;
+  status: SecurityPostureStatus;
+  summary: string;
+  detail: string;
+  targetSection: Exclude<SecurityCenterSection, 'overview'>;
+  nextActionLabel?: string;
+  metrics?: Record<string, string | number | boolean | null>;
+}
+
+export interface SecurityPostureReport {
+  account: {
+    id: string;
+    accountName: string;
+    cfAccountId: string;
+  };
+  zone: {
+    id: string;
+    name: string;
+    status: string;
+  } | null;
+  checkedAt: string;
+  overallStatus: SecurityPostureStatus;
+  pillars: SecurityPillarPosture[];
+  capabilities: {
+    wafAvailable: boolean;
+    firewallRulesAvailable: boolean;
+    securityEventsAvailable: boolean;
+    accessAvailable: boolean;
+    turnstileAvailable: boolean;
+  };
+  nextSteps: Array<{
+    section: Exclude<SecurityCenterSection, 'overview'>;
+    title: string;
+    reason: string;
+  }>;
+}
+
+export interface WafCustomRuleItem {
+  id?: string;
+  expression: string;
+  action: 'block' | 'managed_challenge' | 'js_challenge' | 'challenge' | 'log' | 'skip';
+  description?: string;
+  enabled?: boolean;
+}
+
+export interface WafExpressionValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  fieldsUsed: string[];
+  complexity: 'simple' | 'moderate' | 'complex';
+}
+
+export interface WafRulesetsResponse {
+  accountRulesets: Array<{ id?: string; name?: string; kind?: string; phase?: string; description?: string }>;
+  zoneRulesets: Array<{ id?: string; name?: string; kind?: string; phase?: string; description?: string }>;
+  managedRulesets: {
+    entrypoint: { id?: string | null; phase?: string; rules?: Array<{ id?: string; description?: string; enabled?: boolean; action?: string }> } | null;
+    zoneRulesets: Array<{ id?: string; name?: string; kind?: string; phase?: string; description?: string }>;
+    available: boolean;
+    unavailableReason: string | null;
+  };
+  customRuleset: {
+    id?: string | null;
+    phase?: string;
+    rules?: WafCustomRuleItem[];
+  } | null;
+  availability: {
+    accountRulesetsAvailable: boolean;
+    accountRulesetsReason: string | null;
+    zoneRulesetsAvailable: boolean;
+    zoneRulesetsReason: string | null;
+    customRulesetAvailable: boolean;
+    customRulesetReason: string | null;
+    managedRulesetsAvailable: boolean;
+    managedRulesetsReason: string | null;
+  };
+}
+
+export interface SecurityFirewallRuleItem {
+  id: string;
+  mode: 'block' | 'challenge' | 'whitelist' | 'js_challenge' | 'managed_challenge' | string;
+  configuration?: { target?: string; value?: string };
+  notes?: string;
+  created_on?: string;
+  modified_on?: string;
+}
+
+export interface SecurityEventEntry {
+  action: string;
+  category: string;
+  clientCountryName: string;
+  clientIP: string;
+  clientRequestHTTPMethodName: string;
+  clientRequestPath: string;
+  datetime: string;
+  rayName: string;
+  ruleId: string;
+  source: string;
+  zoneId?: string;
+  zoneName?: string;
+}
+
+export interface SecurityAccessAppItem {
+  id: string;
+  name: string;
+  domain: string;
+  type?: string;
+  aud?: string;
+  session_duration?: string;
+  allowed_idps?: string[];
+  verificationStatus?: SecurityPostureStatus;
+  verifiedPolicyCount?: number | null;
+  verificationIssues?: string[];
+  lastVerifiedAt?: string | null;
+}
+
+export interface SecurityAccessPolicyItem {
+  id: string;
+  name: string;
+  decision: 'allow' | 'deny' | 'non_identity' | 'bypass' | string;
+  precedence?: number;
+  include?: Array<Record<string, unknown>>;
+  exclude?: Array<Record<string, unknown>>;
+  require?: Array<Record<string, unknown>>;
+}
+
+export interface SanitizedIdentityProviderItem {
+  id: string;
+  name: string;
+  type: string;
+  hasClientSecret: boolean;
+  hasScimSecret: boolean;
+  scimEnabled: boolean;
+  configuredSummary: Record<string, string | boolean>;
+}
+
+export interface TurnstileWidgetSummary {
+  sitekey: string;
+  name: string;
+  mode: 'managed' | 'invisible' | 'non-interactive' | string;
+  domains: string[];
+  bot_fight_mode?: boolean;
+  created_on?: string;
+  modified_on?: string;
+  secretConfigured?: boolean;
+}
+
+export interface TurnstileOrgConfigPublic {
+  enabled: boolean;
+  siteKey: string;
+  secretConfigured: boolean;
+  allowedHostnames: string[];
+  enforceOnLogin: boolean;
+  enforceOnRegister: boolean;
+  lastVerifiedAt: string | null;
+  lastVerifyStatus: string | null;
+  lastVerifyMessage: string | null;
+  updatedAt: string | null;
+  envConfigured: boolean;
+  envSiteKey: string | null;
+}
+
+

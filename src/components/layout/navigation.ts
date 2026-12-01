@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Settings,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ export type NavTab =
   | 'monitoring'
   | 'organizations'
   | 'team'
+  | 'security_center'
   | 'security'
   | 'settings'
   | 'docs';
@@ -108,6 +110,7 @@ export const NAV_SECTIONS: NavSection[] = [
     accentClass: 'text-zinc-400 dark:text-zinc-500',
     items: [
       { id: 'monitoring', label: 'Monitoring & Alerts', icon: Activity, keywords: 'analytics tail webhooks' },
+      { id: 'security_center', label: 'Security Center', icon: ShieldAlert, keywords: 'waf firewall access zero trust turnstile events posture rules' },
       { id: 'team', label: 'Team & Permissions', icon: Users, keywords: 'members rbac invites roles' },
       { id: 'security', label: 'Security & Identity', icon: Shield, keywords: 'mfa totp passkeys sessions sso' },
       { id: 'settings', label: 'Settings', icon: Settings, keywords: 'preferences profile theme' },

@@ -33,7 +33,11 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
     normalized === 'active' ||
     normalized === 'healthy' ||
     normalized === 'verified' ||
-    normalized === 'enabled'
+    normalized === 'enabled' ||
+    normalized === 'protected' ||
+    normalized === 'allow' ||
+    normalized === 'whitelist' ||
+    normalized === 'available'
   ) {
     toneClass =
       'bg-emerald-50/60 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-900/70';
@@ -46,8 +50,12 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
     normalized === 'error' ||
     normalized === 'failure' ||
     normalized === 'denied' ||
+    normalized === 'deny' ||
+    normalized === 'block' ||
     normalized === 'unhealthy' ||
-    normalized === 'revoked'
+    normalized === 'revoked' ||
+    normalized === 'configuration_error' ||
+    normalized === 'configuration error'
   ) {
     toneClass =
       'bg-rose-50/70 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/70';
@@ -78,6 +86,12 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
   } else if (
     normalized === 'warning' ||
     normalized === 'partial' ||
+    normalized === 'partially_configured' ||
+    normalized === 'partially configured' ||
+    normalized === 'managed_challenge' ||
+    normalized === 'js_challenge' ||
+    normalized === 'challenge' ||
+    normalized === 'bypass' ||
     normalized === 'external change' ||
     normalized === 'needs_reauth' ||
     normalized === 'expiring'
@@ -103,18 +117,33 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
     normalized === 'disabled' ||
     normalized === 'removed' ||
     normalized === 'deleted' ||
-    normalized === 'deleted remotely'
+    normalized === 'deleted remotely' ||
+    normalized === 'not_configured' ||
+    normalized === 'not configured'
   ) {
     toneClass =
       'bg-zinc-100/80 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200/90 dark:border-zinc-800';
     iconClass = 'text-zinc-400 dark:text-zinc-500';
     Icon = Ban;
-  } else if (normalized === 'unknown') {
+  } else if (normalized === 'unknown' || normalized === 'unavailable') {
     toneClass =
       'bg-zinc-100/80 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200/90 dark:border-zinc-800';
     iconClass = 'text-zinc-400 dark:text-zinc-500';
     Icon = HelpCircle;
   }
+
+  const displayStatus =
+    normalized === 'partially_configured'
+      ? 'Partially configured'
+      : normalized === 'not_configured'
+        ? 'Not configured'
+        : normalized === 'configuration_error'
+          ? 'Configuration error'
+          : normalized === 'protected'
+            ? 'Protected'
+            : normalized === 'unavailable'
+              ? 'Unavailable'
+              : status;
 
   return (
     <span
@@ -127,7 +156,7 @@ export function StatusIndicator({ status, compact = false }: StatusIndicatorProp
       ) : (
         <Icon className={`w-3 h-3 shrink-0 ${iconClass} ${spin ? 'animate-spin' : ''}`} aria-hidden="true" />
       )}
-      <span>{status}</span>
+      <span>{displayStatus}</span>
     </span>
   );
 }
