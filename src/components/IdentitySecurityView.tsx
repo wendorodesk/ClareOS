@@ -505,28 +505,28 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
         <MetricCard
           label="Email Verification"
           value={currentUser.emailVerified ? 'Verified' : 'Pending'}
-          variant={currentUser.emailVerified ? 'emerald' : 'amber'}
+          variant={currentUser.emailVerified ? 'neutral' : 'amber'}
           icon={MailCheck}
           hint={currentUser.email}
         />
         <MetricCard
           label="Authenticator MFA"
           value={currentUser.mfaEnabled ? 'Active' : 'Off'}
-          variant={currentUser.mfaEnabled ? 'emerald' : 'amber'}
+          variant={currentUser.mfaEnabled ? 'neutral' : 'amber'}
           icon={currentUser.mfaEnabled ? ShieldCheck : ShieldAlert}
           hint={currentUser.mfaEnabled ? 'TOTP required at sign-in' : 'Enable TOTP protection'}
         />
         <MetricCard
           label="WebAuthn Passkeys"
           value={passkeys.length}
-          variant="orange"
+          variant="neutral"
           icon={KeyRound}
           hint="Hardware or platform biometric"
         />
         <MetricCard
           label="Active Sessions"
           value={sessions.length}
-          variant="indigo"
+          variant="neutral"
           icon={Laptop}
           hint="24h idle · 7d max lifetime"
         />
@@ -576,7 +576,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
             {!currentUser.emailVerified && (
               <form
                 onSubmit={handleVerifyEmailToken}
-                className="pt-3 border-t border-stone-200 dark:border-[#35241a] flex flex-wrap sm:flex-nowrap gap-2"
+                className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap sm:flex-nowrap gap-2"
               >
                 <Input
                   type="text"
@@ -611,7 +611,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                   type="button"
                   onClick={() => setShowCurrentPassword((v) => !v)}
                   aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                 >
                   {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -633,7 +633,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                   type="button"
                   onClick={() => setShowNewPassword((v) => !v)}
                   aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                 >
                   {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -652,7 +652,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
         title="Authenticator App (TOTP MFA)"
         description="Enforce a rotating 6-digit authenticator verification code on sign-in."
         icon={ShieldCheck}
-        variant={currentUser.mfaEnabled ? 'emerald' : 'neutral'}
+        variant="neutral"
         actions={
           <div className="flex items-center gap-2">
             <StatusIndicator status={currentUser.mfaEnabled ? 'Active' : 'Disabled'} />
@@ -667,7 +667,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
       >
         <div className="space-y-4 text-xs">
           {!mfaSetup && !recoveryCodes && !currentUser.mfaEnabled && (
-            <p className="text-stone-600 dark:text-stone-300">
+            <p className="text-zinc-600 dark:text-zinc-300">
               Protect this account with any standard RFC-6238 authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, or Bitwarden Authenticator).
             </p>
           )}
@@ -675,7 +675,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
           {mfaSetup && (
             <form
               onSubmit={handleEnableMfa}
-              className="p-4 sm:p-5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-orange-50/40 dark:bg-[#120c09] space-y-4"
+              className="p-4 sm:p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 space-y-4"
             >
               <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-5 items-start">
                 {/* Local QR Code Container (high-contrast white background in light & dark modes) */}
@@ -683,7 +683,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                   {!mfaQrError ? (
                     <div
                       data-testid="mfa-qr-container"
-                      className="p-3 rounded-xl bg-white border border-stone-200 shadow-xs inline-flex items-center justify-center"
+                      className="p-3 rounded-xl bg-white border border-zinc-200 shadow-xs inline-flex items-center justify-center"
                     >
                       <QrCodeErrorBoundary onError={() => setMfaQrError(true)}>
                         <QRCodeSVG
@@ -710,7 +710,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                       </p>
                     </div>
                   )}
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400 text-center max-w-[230px]">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center max-w-[230px]">
                     Scan with Google Authenticator, Microsoft Authenticator, 1Password, or Bitwarden.
                   </span>
                 </div>
@@ -718,10 +718,10 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                 {/* Instructions, Manual Secret Fallback, Copy Actions & Verification */}
                 <div className="space-y-4 min-w-0">
                   <div className="space-y-2">
-                    <div className="font-semibold text-sm text-stone-900 dark:text-white">
+                    <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50">
                       Enroll your Authenticator App
                     </div>
-                    <ol className="list-decimal list-inside space-y-1 text-stone-700 dark:text-stone-300 leading-relaxed">
+                    <ol className="list-decimal list-inside space-y-1 text-zinc-700 dark:text-zinc-300 leading-relaxed">
                       <li>Open an authenticator application on your phone or password manager.</li>
                       <li>Scan the displayed QR code, or enter the manual setup key below.</li>
                       <li>Enter the 6-digit code generated by the application.</li>
@@ -731,16 +731,16 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
 
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-stone-800 dark:text-stone-200">
+                      <span className="font-medium text-zinc-800 dark:text-zinc-200">
                         Manual Setup Key (Base32 fallback)
                       </span>
-                      <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                      <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                         {mfaSetup.issuer} · SHA1 · 6 digits · 30s
                       </span>
                     </div>
                     <code
                       data-testid="mfa-manual-secret"
-                      className="block w-full p-2.5 rounded-lg bg-white dark:bg-[#1a120d] border border-stone-200 dark:border-[#35241a] font-mono text-stone-900 dark:text-stone-100 select-all break-all"
+                      className="block w-full p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono text-zinc-950 dark:text-zinc-100 select-all break-all"
                     >
                       {mfaSetup.secret}
                     </code>
@@ -776,7 +776,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-stone-200 dark:border-[#35241a] space-y-2.5">
+                  <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
                     <FormField
                       id={`${baseId}-mfa-verify-code`}
                       label="6-digit verification code"
@@ -840,7 +840,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
                 {recoveryCodes.map((rc) => (
-                  <div key={rc} className="p-2 rounded-lg bg-white dark:bg-[#16100c] border border-amber-200 dark:border-amber-900">
+                  <div key={rc} className="p-2 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900">
                     {rc}
                   </div>
                 ))}
@@ -849,7 +849,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
           )}
 
           {currentUser.mfaEnabled && (
-            <Card variant="rose" padding="sm">
+            <Card variant="compact" padding="sm">
               <form onSubmit={handleDisableMfaSubmit} className="flex flex-wrap items-center gap-2.5">
                 <div className="relative">
                   <Input
@@ -865,7 +865,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                     type="button"
                     onClick={() => setShowDisablePassword((v) => !v)}
                     aria-label={showDisablePassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                   >
                     {showDisablePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -930,19 +930,19 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
           <div className="overflow-x-auto text-xs">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Device</th>
                   <th className="py-2.5 px-4 font-medium">Created</th>
                   <th className="py-2.5 px-4 font-medium">Last Used</th>
                   <th className="py-2.5 px-4 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {passkeys.map((pk) => (
-                  <tr key={pk.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                    <td className="py-3 px-4 font-medium text-stone-900 dark:text-white">{pk.device_name}</td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400">{formatDateTime(pk.created_at)}</td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400">{formatRelativeTime(pk.last_used_at)}</td>
+                  <tr key={pk.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-3 px-4 font-medium text-zinc-950 dark:text-zinc-50">{pk.device_name}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">{formatDateTime(pk.created_at)}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">{formatRelativeTime(pk.last_used_at)}</td>
                     <td className="py-3 px-4 text-right">
                       <Button
                         variant="ghost"
@@ -996,7 +996,7 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
           <div className="overflow-x-auto text-xs">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Device &amp; Method</th>
                   <th className="py-2.5 px-4 font-medium">Organization</th>
                   <th className="py-2.5 px-4 font-medium">IP Address</th>
@@ -1004,11 +1004,11 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                   <th className="py-2.5 px-4 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {sessions.map((s) => (
-                  <tr key={s.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                  <tr key={s.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-medium text-stone-900 dark:text-white flex items-center gap-2">
+                      <div className="font-medium text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
                         <span>{s.device_label || 'Session'}</span>
                         {s.isCurrent && (
                           <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-mono text-[11px]">
@@ -1017,11 +1017,11 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                           </span>
                         )}
                       </div>
-                      <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400">{s.auth_method}</div>
+                      <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{s.auth_method}</div>
                     </td>
-                    <td className="py-3 px-4 text-stone-700 dark:text-stone-300">{s.organization_name}</td>
-                    <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">{s.ip_address || '—'}</td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{s.organization_name}</td>
+                    <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">{s.ip_address || '—'}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {formatRelativeTime(s.last_active_at || s.created_at)}
                     </td>
                     <td className="py-3 px-4 text-right">
@@ -1071,11 +1071,11 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
                 {linkedOAuth.map((acc) => (
                   <div
                     key={acc.id}
-                    className="p-3 rounded-xl border border-stone-200 dark:border-[#35241a] flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="font-medium capitalize text-stone-900 dark:text-white">{acc.provider}</div>
-                      <div className="font-mono text-stone-500 dark:text-stone-400 truncate">{acc.email}</div>
+                      <div className="font-medium capitalize text-zinc-950 dark:text-zinc-50">{acc.provider}</div>
+                      <div className="font-mono text-zinc-500 dark:text-zinc-400 truncate">{acc.email}</div>
                     </div>
                     <Button
                       variant="ghost"
@@ -1118,21 +1118,21 @@ export function IdentitySecurityView({ currentUser, onUserUpdated, onOpenDoc }: 
             <div className="overflow-x-auto text-xs">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Time</th>
                     <th className="py-2.5 px-4 font-medium">Method</th>
                     <th className="py-2.5 px-4 font-medium">IP</th>
                     <th className="py-2.5 px-4 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {loginHistory.slice(0, 12).map((h) => (
-                    <tr key={h.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <tr key={h.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                         {formatDateTime(h.created_at)}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-stone-700 dark:text-stone-300">{h.method}</td>
-                      <td className="py-2.5 px-4 font-mono text-stone-500 dark:text-stone-400">{h.ip_address || '—'}</td>
+                      <td className="py-2.5 px-4 font-mono text-zinc-700 dark:text-zinc-300">{h.method}</td>
+                      <td className="py-2.5 px-4 font-mono text-zinc-500 dark:text-zinc-400">{h.ip_address || '—'}</td>
                       <td className="py-2.5 px-4">
                         <div className="flex items-center gap-2">
                           <StatusIndicator status={h.status} />

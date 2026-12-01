@@ -311,7 +311,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono">
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#140d09] border border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2">
                 <span className="truncate">Payload URL: {revealedSecret.webhookUrl}</span>
                 <button
                   type="button"
@@ -323,7 +323,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
                   <Copy className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-[#140d09] border border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2">
                 <span className="truncate">Secret: {revealedSecret.secret}</span>
                 <button
                   type="button"
@@ -349,8 +349,8 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
           <form onSubmit={handleCreate} className="space-y-4 text-xs">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-stone-900 dark:text-white">Create GitHub Webhook Trigger</h2>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Create GitHub Webhook Trigger</h2>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
                   Automatically validate, snapshot, and deploy matching branch pushes across selected Cloudflare accounts.
                 </p>
               </div>
@@ -358,7 +358,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
                 type="button"
                 onClick={() => setShowForm(false)}
                 aria-label="Close trigger creation form"
-                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13]"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -438,11 +438,11 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
             </div>
 
             <div>
-              <div className="block font-medium text-stone-700 dark:text-stone-300 mb-2">
+              <div className="block font-medium text-zinc-700 dark:text-zinc-300 mb-2">
                 Target Cloudflare Accounts ({selectedAccounts.size} selected)
               </div>
               {connectedAccounts.length === 0 ? (
-                <div className="p-3 rounded-lg border border-stone-200 dark:border-[#35241a] bg-stone-50 dark:bg-[#120c09] text-stone-500">
+                <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                   No connected Cloudflare accounts available. Connect an account first.
                 </div>
               ) : (
@@ -456,8 +456,8 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
                         onClick={() => toggleAccount(a.id)}
                         className={`min-h-[38px] flex items-center gap-2 p-2.5 rounded-lg border text-left transition-colors ${
                           checked
-                            ? 'border-orange-500 bg-orange-50/90 dark:bg-orange-950/30 text-stone-900 dark:text-white'
-                            : 'border-stone-200 dark:border-[#35241a] text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-[#221710]'
+                            ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-500/10 text-zinc-950 dark:text-zinc-50'
+                            : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                         }`}
                       >
                         {checked ? (
@@ -473,7 +473,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
               <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>
                 Cancel
               </Button>
@@ -498,7 +498,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
         variant="neutral"
         noPadding
         actions={
-          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
             {triggers.length} trigger(s)
           </span>
         }
@@ -523,7 +523,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-stone-50/80 dark:bg-[#120c09]/80">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Repository &amp; Branch</th>
                   <th className="py-2.5 px-4 font-medium">Project &amp; Targets</th>
                   <th className="py-2.5 px-4 font-medium">Webhook Endpoint</th>
@@ -531,25 +531,25 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
                   <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {triggers.map((t) => (
-                  <tr key={t.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                  <tr key={t.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-mono font-medium text-stone-900 dark:text-white flex items-center gap-1.5">
+                      <div className="font-mono font-medium text-zinc-950 dark:text-zinc-50 flex items-center gap-1.5">
                         <GitBranch className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
                         <span>{t.repoFullName}</span>
                       </div>
-                      <div className="text-[11px] font-mono text-stone-500 mt-0.5">
+                      <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
                         branches: {t.branchPattern} · env: {t.environmentName}
                       </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-medium text-stone-900 dark:text-white">{t.projectName}</div>
-                      <div className="text-[11px] font-mono tabular-nums text-stone-500">
+                      <div className="font-medium text-zinc-950 dark:text-zinc-50">{t.projectName}</div>
+                      <div className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {t.targetAccountIds.length} account(s) · {t.deliveryCount} deliveries
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-stone-500 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate max-w-[220px]">{fullWebhookUrl(t.webhookPath)}</span>
                         <button
@@ -633,7 +633,7 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
         variant="neutral"
         noPadding
         actions={
-          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
             {deliveries.length} event(s)
           </span>
         }
@@ -648,27 +648,27 @@ export function GitTriggersView({ projects, accounts, userRole, onRefresh, onOpe
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-stone-50/80 dark:bg-[#120c09]/80">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Timestamp</th>
                   <th className="py-2.5 px-4 font-medium">Repository · Branch</th>
                   <th className="py-2.5 px-4 font-medium">Commit / Pusher</th>
                   <th className="py-2.5 px-4 font-medium">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {deliveries.map((d) => (
-                  <tr key={d.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                    <td className="py-3 px-4 font-mono tabular-nums text-stone-500 whitespace-nowrap">
+                  <tr key={d.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatDateTime(d.created_at)}
                     </td>
-                    <td className="py-3 px-4 font-mono whitespace-nowrap text-stone-900 dark:text-white">
+                    <td className="py-3 px-4 font-mono whitespace-nowrap text-zinc-950 dark:text-zinc-50">
                       {d.repo_full_name} {d.branch ? `· ${d.branch}` : ''}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="truncate max-w-md text-stone-800 dark:text-stone-200">
+                      <div className="truncate max-w-md text-zinc-800 dark:text-zinc-200">
                         {d.commit_message || d.event_type}
                       </div>
-                      <div className="text-[11px] font-mono text-stone-500">
+                      <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
                         {d.commit_sha ? d.commit_sha.slice(0, 7) : '—'} {d.pusher ? `· ${d.pusher}` : ''}
                         {d.batch_id ? ` · batch ${d.batch_id.slice(0, 8)}` : ''}
                       </div>

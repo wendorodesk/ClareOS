@@ -70,23 +70,25 @@ export function KvBrowserPanel({
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
-        <div className="lg:col-span-5 border border-stone-200 dark:border-[#35241a] rounded-xl max-h-72 overflow-y-auto divide-y divide-stone-100 dark:divide-[#2a1d15]">
+        <div className="lg:col-span-5 border border-zinc-200 dark:border-zinc-800 rounded-xl max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
           {keys.length === 0 ? (
-            <div className="p-6 text-center text-stone-500 dark:text-stone-400">
+            <div className="p-6 text-center text-zinc-500 dark:text-zinc-400">
               {busy ? 'Loading keys...' : 'No keys match prefix.'}
             </div>
           ) : (
             keys.map((k) => (
               <div
                 key={k.name}
-                className={`px-3 py-2 flex items-center justify-between gap-2 hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 ${
-                  selectedKey === k.name ? 'bg-orange-50/80 dark:bg-orange-950/25' : ''
+                className={`px-3 py-2 flex items-center justify-between gap-2 hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors ${
+                  selectedKey === k.name
+                    ? 'bg-orange-50/60 dark:bg-orange-950/25 border-l-2 border-l-orange-600'
+                    : ''
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => onReadKey(k.name)}
-                  className="text-left font-mono truncate flex-1 text-stone-800 dark:text-stone-200"
+                  className="text-left font-mono truncate flex-1 text-zinc-800 dark:text-zinc-200"
                 >
                   {k.name}
                 </button>

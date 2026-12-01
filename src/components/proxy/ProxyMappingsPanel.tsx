@@ -54,7 +54,7 @@ export function ProxyMappingsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-md">
           <Search
-            className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <Input
@@ -102,7 +102,7 @@ export function ProxyMappingsPanel({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Public Hostname</th>
                   <th className="py-2.5 px-4 font-medium">Primary Zone &amp; Route</th>
                   <th className="py-2.5 px-4 font-medium">Secondary Worker &amp; Upstream</th>
@@ -111,9 +111,9 @@ export function ProxyMappingsPanel({
                   <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {visibleMappings.map((m) => (
-                  <tr key={m.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
+                  <tr key={m.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -130,41 +130,41 @@ export function ProxyMappingsPanel({
                             toast.info('Copied proxy URL.');
                           }}
                           aria-label={`Copy URL for ${m.public_hostname}`}
-                          className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 rounded"
+                          className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded"
                         >
                           <Copy className="w-3 h-3" />
                         </button>
                       </div>
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         Proxy: <span className="font-mono">{m.proxy_worker_script_name}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <div>
+                      <div className="text-zinc-800 dark:text-zinc-200">
                         {m.primary_account_name} · {m.primary_zone_name}
                       </div>
-                      <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400">{m.route_pattern}</div>
+                      <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{m.route_pattern}</div>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-medium text-stone-900 dark:text-white">
+                      <div className="font-medium text-zinc-950 dark:text-zinc-50">
                         {m.secondary_account_name} ·{' '}
                         <span className="font-mono">{m.secondary_worker_script_name}</span>
                       </div>
-                      <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate max-w-[260px]">
+                      <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[260px]">
                         {m.upstream_worker_url}
                       </div>
                     </td>
                     <td className="py-3 px-4 space-y-1">
                       <StatusIndicator status={m.status} />
                       {m.operation_status && (
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                           Op: {m.operation_status}
                         </div>
                       )}
                     </td>
                     <td className="py-3 px-4">
                       <StatusIndicator status={m.health_status} />
-                      <div className="text-[11px] font-mono tabular-nums text-stone-400">
+                      <div className="text-[11px] font-mono tabular-nums text-zinc-400">
                         {m.last_health_latency_ms !== null ? `${m.last_health_latency_ms}ms` : '—'}
                         {m.last_health_check_at ? ` · ${formatRelativeTime(m.last_health_check_at)}` : ''}
                       </div>
@@ -234,7 +234,7 @@ export function ProxyMappingsPanel({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Zone</th>
                   <th className="py-2.5 px-4 font-medium">Route Pattern</th>
                   <th className="py-2.5 px-4 font-medium">Target Proxy Worker</th>
@@ -243,15 +243,15 @@ export function ProxyMappingsPanel({
                   <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {routes.map((r) => (
-                  <tr key={r.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                    <td className="py-2.5 px-4">
+                  <tr key={r.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-4 text-zinc-700 dark:text-zinc-300">
                       {r.primary_account_name} · <span className="font-mono">{r.zone_name}</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-stone-900 dark:text-white">{r.pattern}</td>
+                    <td className="py-2.5 px-4 font-mono text-zinc-950 dark:text-zinc-50">{r.pattern}</td>
                     <td className="py-2.5 px-4 font-mono">{r.script_name}</td>
-                    <td className="py-2.5 px-4 font-mono text-stone-500 dark:text-stone-400">{r.cf_route_id}</td>
+                    <td className="py-2.5 px-4 font-mono text-zinc-500 dark:text-zinc-400">{r.cf_route_id}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums">{r.dependent_mappings_count}</td>
                     <td className="py-2.5 px-4 text-right">
                       {(userRole === 'super_admin' || userRole === 'org_admin') && (

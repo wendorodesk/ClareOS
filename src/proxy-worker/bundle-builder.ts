@@ -694,25 +694,34 @@ function isNativeFetchImpl(fn) {
 async function resolveViaDoH(hostname) {
   const records = [];
   let anyOk = false;
-  for (const rr of ['A', 'AAAA']) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(
-        'https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(hostname) + '&type=' + rr,
-        { headers: { Accept: 'application/dns-json' }, redirect: 'manual', signal: controller.signal }
-      ).finally(() => clearTimeout(timer));
-      if (!res.ok) continue;
-      anyOk = true;
-      const data = await res.json();
-      if (data.Status !== 0 && data.Status !== undefined) continue;
-      const expected = rr === 'A' ? 1 : 28;
-      for (const ans of data.Answer || []) {
-        if (ans.type === expected && typeof ans.data === 'string' && ans.data.trim()) {
-          records.push({ address: ans.data.trim(), family: rr === 'A' ? 4 : 6 });
-        }
+  const responses = await Promise.all(
+    ['A', 'AAAA'].map(async (rr) => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(
+          'https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(hostname) + '&type=' + rr,
+          { headers: { Accept: 'application/dns-json' }, redirect: 'manual', signal: controller.signal }
+        ).finally(() => clearTimeout(timer));
+        if (!res.ok) return null;
+        const data = await res.json();
+        return { rr, data };
+      } catch {
+        return null;
       }
-    } catch {}
+    })
+  );
+  for (const item of responses) {
+    if (!item) continue;
+    anyOk = true;
+    const { rr, data } = item;
+    if (data.Status !== 0 && data.Status !== undefined) continue;
+    const expected = rr === 'A' ? 1 : 28;
+    for (const ans of data.Answer || []) {
+      if (ans.type === expected && typeof ans.data === 'string' && ans.data.trim()) {
+        records.push({ address: ans.data.trim(), family: rr === 'A' ? 4 : 6 });
+      }
+    }
   }
   if (!anyOk || records.length === 0) {
     throw new ProxyError('UPSTREAM_UNREACHABLE', 'Failed to resolve upstream hostname.', 502);
@@ -819,7 +828,11 @@ export async function forwardToUpstream(request, target, incomingUrl, correlatio
     if (err && err.name === 'AbortError') {
       throw new ProxyError('UPSTREAM_TIMEOUT', 'Upstream Worker timed out.', 504);
     }
-    throw new ProxyError('UPSTREAM_UNREACHABLE', 'Upstream Worker unreachable.', 502);
+    const reason =
+      err && typeof err.message === 'string' && err.message
+        ? ' (' + err.message.replace(/[\\r\\n]+/g, ' ').slice(0, 120) + ')'
+        : '';
+    throw new ProxyError('UPSTREAM_UNREACHABLE', 'Upstream Worker unreachable' + reason + '.', 502);
   } finally {
     clearTimeout(timer);
   }

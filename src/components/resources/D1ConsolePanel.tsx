@@ -58,11 +58,11 @@ export function D1ConsolePanel({
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-stone-200 dark:border-[#35241a] bg-orange-50/30 dark:bg-[#120c09] p-3.5 space-y-2 text-xs">
-          <div className="font-semibold text-stone-700 dark:text-stone-300">Schema ({tables.length})</div>
+        <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-3.5 space-y-2 text-xs">
+          <div className="font-semibold text-zinc-700 dark:text-zinc-300">Schema ({tables.length})</div>
           <div className="space-y-1 max-h-64 overflow-y-auto">
             {tables.length === 0 ? (
-              <p className="text-stone-400">No user tables found.</p>
+              <p className="text-zinc-400 dark:text-zinc-500">No user tables found.</p>
             ) : (
               tables.map((t) => (
                 <button
@@ -72,10 +72,10 @@ export function D1ConsolePanel({
                     const q = `SELECT * FROM "${t.name.replace(/"/g, '""')}" LIMIT 50;`;
                     onSqlChange(q);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white dark:hover:bg-[#221710] font-mono truncate flex items-center justify-between transition-colors"
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white dark:hover:bg-zinc-800/70 font-mono truncate flex items-center justify-between transition-colors"
                 >
-                  <span className="truncate text-stone-800 dark:text-stone-200">{t.name}</span>
-                  <span className="text-[10px] text-stone-400">{t.type}</span>
+                  <span className="truncate text-zinc-800 dark:text-zinc-200">{t.name}</span>
+                  <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{t.type}</span>
                 </button>
               ))
             )}
@@ -84,12 +84,12 @@ export function D1ConsolePanel({
 
         <div className="lg:col-span-9 flex flex-col">
           {canUseAi && (
-            <div className="p-3 border-b border-stone-200 dark:border-[#35241a] bg-violet-50/50 dark:bg-violet-950/20">
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60">
               <form
                 onSubmit={onAiSqlBuild}
                 className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs"
               >
-                <Sparkles className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
                 <Input
                   type="text"
                   compact
@@ -121,8 +121,8 @@ export function D1ConsolePanel({
           />
 
           {results && (
-            <div className="p-4 border-t border-stone-200 dark:border-[#35241a] space-y-2 text-xs overflow-x-auto">
-              <div className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+            <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs overflow-x-auto">
+              <div className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                 Rows returned: {firstQueryRows.length}
                 {results[0]?.meta?.duration !== undefined
                   ? ` · Duration: ${String(results[0].meta.duration)}ms`
@@ -131,7 +131,7 @@ export function D1ConsolePanel({
               {firstQueryRows.length > 0 ? (
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400">
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
                       {firstQueryCols.map((col) => (
                         <th key={col} className="py-1.5 px-2.5 font-mono font-medium whitespace-nowrap">
                           {col}
@@ -139,12 +139,12 @@ export function D1ConsolePanel({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {firstQueryRows.slice(0, 100).map((row, idx) => (
                       <tr key={idx}>
                         {firstQueryCols.map((col) => (
                           <td key={col} className="py-1.5 px-2.5 font-mono text-[11px] max-w-[260px] truncate">
-                            {row[col] === null ? <span className="text-stone-400">NULL</span> : String(row[col])}
+                            {row[col] === null ? <span className="text-zinc-400 dark:text-zinc-500">NULL</span> : String(row[col])}
                           </td>
                         ))}
                       </tr>
@@ -152,7 +152,7 @@ export function D1ConsolePanel({
                   </tbody>
                 </table>
               ) : (
-                <div className="text-stone-500 dark:text-stone-400">Statement executed cleanly (0 rows returned).</div>
+                <div className="text-zinc-500 dark:text-zinc-400">Statement executed cleanly (0 rows returned).</div>
               )}
             </div>
           )}

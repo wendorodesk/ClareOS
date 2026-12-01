@@ -114,7 +114,7 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/80 text-stone-500 dark:text-stone-400 font-medium">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 font-medium">
                   <th className="py-3 px-4">Project</th>
                   <th className="py-3 px-4">Revision</th>
                   <th className="py-3 px-4">Mode</th>
@@ -124,10 +124,10 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
                   <th className="py-3 px-4 text-right">Report</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {batches.map((b) => (
-                  <tr key={b.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                    <td className="py-3 px-4 font-semibold text-stone-900 dark:text-white whitespace-nowrap">
+                  <tr key={b.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-zinc-950 dark:text-zinc-50 whitespace-nowrap">
                       {b.project_name}
                       {b.is_rollback === 1 && (
                         <span className="ml-1.5 text-[11px] font-mono text-amber-600 dark:text-amber-400">
@@ -136,22 +136,22 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
                       )}
                     </td>
                     <td className="py-3 px-4 font-mono">r{b.revision_number ?? '?'}</td>
-                    <td className="py-3 px-4 font-mono text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {b.mode} · {b.environment_name}
                     </td>
                     <td className="py-3 px-4">
                       <StatusIndicator status={b.status} />
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap text-zinc-700 dark:text-zinc-300">
                       {b.succeeded_jobs} / {b.failed_jobs} / {b.cancelled_jobs} (of {b.total_jobs})
                     </td>
-                    <td className="py-3 px-4 text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                    <td className="py-3 px-4 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
                       {b.initiated_by_name || '—'}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <a
                         href={`/api/deployments/batches/${b.id}/export?format=csv`}
-                        className="inline-flex items-center gap-1 text-orange-700 dark:text-orange-400 hover:underline font-medium"
+                        className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 hover:underline font-medium"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>CSV</span>
@@ -173,7 +173,7 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
         actions={
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="relative w-full sm:w-auto">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
               <Input
                 compact
                 type="text"
@@ -181,14 +181,14 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter script or account..."
-                className="pl-8 pr-7 w-full sm:w-48 bg-stone-50/70 dark:bg-[#120c09]"
+                className="pl-8 pr-7 w-full sm:w-48"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -238,7 +238,7 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/85 text-stone-500 dark:text-stone-400 font-medium">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 font-medium">
                     <th className="py-3 px-4">
                       <SortHeader
                         label="Timestamp"
@@ -280,23 +280,23 @@ export function HistoryView({ batches, deployments, onOpenDoc }: HistoryViewProp
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {paginatedJobs.map((j) => (
-                    <tr key={j.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                      <td className="py-3 px-4 font-mono tabular-nums text-stone-500 whitespace-nowrap">
+                    <tr key={j.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                         {formatDateTime(j.created_at)}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap font-medium text-stone-800 dark:text-stone-200">
+                      <td className="py-3 px-4 whitespace-nowrap font-medium text-zinc-800 dark:text-zinc-200">
                         {j.account_name}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-stone-900 dark:text-white whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono font-semibold text-zinc-950 dark:text-zinc-50 whitespace-nowrap">
                         {j.target_script_name}
                       </td>
-                      <td className="py-3 px-4 font-mono text-stone-500 whitespace-nowrap">{j.cf_version_id || '—'}</td>
+                      <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{j.cf_version_id || '—'}</td>
                       <td className="py-3 px-4">
                         <StatusIndicator status={j.status} />
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap text-zinc-600 dark:text-zinc-300">
                         {j.duration_ms ? `${j.duration_ms} ms` : '—'}
                       </td>
                     </tr>
@@ -457,7 +457,7 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
 
       {userRole !== 'viewer' && revisions.length > 0 && uniqueTargets.length > 0 && (
         <Card variant="amber" padding="md" className="space-y-4 text-xs">
-          <div className="font-semibold text-sm text-stone-900 dark:text-white flex items-center gap-2">
+          <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
             <RotateCcw className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
             <span>Bulk Snapshot Rollback</span>
           </div>
@@ -476,8 +476,8 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
               </Select>
             </FormField>
             <div className="space-y-1.5">
-              <div className="font-medium text-stone-700 dark:text-stone-300">2. Select Target Accounts to Roll Back</div>
-              <div className="border border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#140d09] rounded-lg p-3 space-y-2 max-h-36 overflow-y-auto">
+              <div className="font-medium text-zinc-700 dark:text-zinc-300">2. Select Target Accounts to Roll Back</div>
+              <div className="border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 rounded-lg p-3 space-y-2 max-h-36 overflow-y-auto">
                 {uniqueTargets.map((t) => {
                   const key = `${t.cloudflare_account_id}:${t.script_name}`;
                   return (
@@ -488,8 +488,8 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
                         onChange={() => toggleTarget(key)}
                         className="accent-orange-600"
                       />
-                      <span className="font-medium text-stone-900 dark:text-white">{t.account_name}</span>
-                      <span className="font-mono text-stone-500">({t.script_name})</span>
+                      <span className="font-medium text-zinc-950 dark:text-zinc-50">{t.account_name}</span>
+                      <span className="font-mono text-zinc-500 dark:text-zinc-400">({t.script_name})</span>
                     </label>
                   );
                 })}
@@ -527,7 +527,7 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/80 text-stone-500 dark:text-stone-400 font-medium">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 font-medium">
                   <th className="py-3 px-4">Revision</th>
                   <th className="py-3 px-4">Message</th>
                   <th className="py-3 px-4">Modules</th>
@@ -535,18 +535,18 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
                   <th className="py-3 px-4 text-right">Created</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {revisions.map((r) => (
-                  <tr key={r.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                    <td className="py-3 px-4 font-mono font-semibold text-stone-900 dark:text-white whitespace-nowrap">
+                  <tr key={r.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-3 px-4 font-mono font-semibold text-zinc-950 dark:text-zinc-50 whitespace-nowrap">
                       r{r.revision_number}
                     </td>
-                    <td className="py-3 px-4 text-stone-800 dark:text-stone-200">{r.message}</td>
+                    <td className="py-3 px-4 text-zinc-800 dark:text-zinc-200">{r.message}</td>
                     <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">{r.manifest.length} file(s)</td>
-                    <td className="py-3 px-4 font-mono text-stone-500 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {r.checksum_sha256.slice(0, 16)}…
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-500 whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatDateTime(r.created_at)}
                     </td>
                   </tr>
@@ -574,7 +574,7 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/80 text-stone-500 dark:text-stone-400 font-medium">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 font-medium">
                   <th className="py-3 px-4">Account</th>
                   <th className="py-3 px-4">Script</th>
                   <th className="py-3 px-4">Snapshot</th>
@@ -583,19 +583,19 @@ export function VersionsView({ projects, userRole, onRollbackStarted, onOpenDoc 
                   <th className="py-3 px-4 text-right">Deployed</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {versions.map((v) => (
-                  <tr key={v.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                    <td className="py-3 px-4 font-semibold text-stone-900 dark:text-white whitespace-nowrap">
+                  <tr key={v.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-zinc-950 dark:text-zinc-50 whitespace-nowrap">
                       {v.account_name}
                     </td>
                     <td className="py-3 px-4 font-mono whitespace-nowrap">{v.script_name}</td>
                     <td className="py-3 px-4 font-mono whitespace-nowrap">r{v.revision_number}</td>
-                    <td className="py-3 px-4 font-mono text-stone-500 whitespace-nowrap">{v.cf_version_id || '—'}</td>
+                    <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{v.cf_version_id || '—'}</td>
                     <td className="py-3 px-4">
                       {v.is_active === 1 ? <StatusIndicator status="Connected" /> : 'Historical'}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-500 whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatDateTime(v.created_at)}
                     </td>
                   </tr>

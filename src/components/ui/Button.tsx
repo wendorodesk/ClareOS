@@ -13,24 +13,24 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 hover:from-orange-600 hover:via-orange-500 hover:to-amber-500 active:from-orange-800 active:to-amber-700 dark:from-orange-600 dark:via-orange-500 dark:to-amber-600 dark:hover:from-orange-500 dark:hover:via-orange-400 dark:hover:to-amber-500 dark:active:from-orange-700 dark:active:to-amber-700 text-white border border-orange-400/40 dark:border-orange-400/35 shadow-xs',
+    'bg-orange-600 hover:bg-orange-500 active:bg-orange-700 dark:bg-orange-600 dark:hover:bg-orange-500 dark:active:bg-orange-700 text-white border border-orange-700/20 dark:border-orange-400/25 shadow-xs',
   secondary:
-    'bg-orange-100/90 hover:bg-orange-200/85 text-orange-950 border border-orange-200/90 dark:bg-orange-500/20 dark:text-orange-200 dark:hover:bg-orange-500/30 dark:border-orange-400/35 shadow-xs',
+    'bg-zinc-100 hover:bg-zinc-200/80 active:bg-zinc-200 text-zinc-900 border border-zinc-200/90 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700/80 dark:border-zinc-700 shadow-xs',
   outline:
-    'bg-white/95 dark:bg-[#1a120d] border border-stone-200/90 dark:border-[#3d291d] text-stone-800 dark:text-stone-200 hover:bg-orange-50/75 dark:hover:bg-orange-500/15 hover:border-orange-300 hover:text-orange-900 dark:hover:text-orange-100 dark:hover:border-orange-400/55 shadow-xs',
+    'bg-white dark:bg-zinc-900 border border-zinc-200/95 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-950 dark:hover:text-white shadow-xs',
   ghost:
-    'bg-transparent border border-transparent text-stone-700 dark:text-stone-300 hover:bg-orange-50/85 dark:hover:bg-orange-500/15 hover:text-orange-800 dark:hover:text-orange-200',
+    'bg-transparent border border-transparent text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/90 dark:hover:bg-zinc-800/70 hover:text-zinc-950 dark:hover:text-zinc-100',
   danger:
-    'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white border border-transparent shadow-xs',
+    'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white border border-rose-700/20 shadow-xs',
   warning:
-    'bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white border border-transparent shadow-xs',
+    'bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white border border-amber-700/20 shadow-xs',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  xs: 'min-h-[30px] px-2.5 py-1 text-[11px] rounded-md gap-1.5',
-  sm: 'min-h-[36px] px-3 py-1.5 text-xs rounded-lg gap-1.5',
-  md: 'min-h-[38px] px-4 py-2 text-xs rounded-lg gap-2',
-  lg: 'min-h-[42px] px-5 py-2.5 text-sm rounded-lg gap-2',
+  xs: 'min-h-[28px] px-2.5 py-1 text-[11px] rounded-md gap-1.5',
+  sm: 'min-h-[34px] px-3 py-1.5 text-xs rounded-lg gap-1.5',
+  md: 'min-h-[36px] px-3.5 py-2 text-xs rounded-lg gap-2',
+  lg: 'min-h-[40px] px-4.5 py-2 text-sm rounded-lg gap-2',
 };
 
 export function Button({
@@ -47,7 +47,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-medium transition-all duration-150 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+      className={`inline-flex items-center justify-center font-medium transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
       {...rest}
     >
       {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />}

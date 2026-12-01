@@ -31,6 +31,26 @@ export interface UpstreamFetchResult {
   latencyMs: number;
 }
 
+function isCloudflareWorkersRuntime(): boolean {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers') {
+      return true;
+    }
+    if (typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair !== 'undefined') {
+      return true;
+    }
+  } catch {
+    // Ignore runtime probe errors
+  }
+  return false;
+}
+
+function isUnsupportedNodeCompatError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return msg.includes('not implemented') || msg.includes('options.lookup');
+}
+
 function isNativeFetchImpl(fn: unknown): boolean {
   if (typeof fn !== 'function') return false;
   try {
@@ -46,33 +66,40 @@ async function resolveViaCloudflareDoH(hostname: string, fetchFn: typeof fetch):
   const records: DnsRecord[] = [];
   let anyQuerySucceeded = false;
 
-  for (const rrType of queryTypes) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      const res = await fetchFn(
-        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=${rrType}`,
-        {
-          headers: { Accept: 'application/dns-json' },
-          redirect: 'manual',
-          signal: controller.signal,
-        }
-      ).finally(() => clearTimeout(timer));
-      if (!res.ok) continue;
-      anyQuerySucceeded = true;
-      const payload = (await res.json()) as {
-        Status?: number;
-        Answer?: Array<{ type?: number; data?: string }>;
-      };
-      if (payload.Status !== 0 && payload.Status !== undefined) continue;
-      const expectedType = rrType === 'A' ? 1 : 28;
-      for (const ans of payload.Answer || []) {
-        if (ans.type === expectedType && typeof ans.data === 'string' && ans.data.trim()) {
-          records.push({ address: ans.data.trim(), family: rrType === 'A' ? 4 : 6 });
-        }
+  const responses = await Promise.all(
+    queryTypes.map(async (rrType) => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const res = await fetchFn(
+          `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=${rrType}`,
+          {
+            headers: { Accept: 'application/dns-json' },
+            redirect: 'manual',
+            signal: controller.signal,
+          }
+        ).finally(() => clearTimeout(timer));
+        if (!res.ok) return null;
+        const payload = (await res.json()) as {
+          Status?: number;
+          Answer?: Array<{ type?: number; data?: string }>;
+        };
+        return { rrType, payload };
+      } catch {
+        return null;
       }
-    } catch {
-      // Try next RR type; fail closed below if no valid records obtained
+    })
+  );
+
+  for (const item of responses) {
+    if (!item) continue;
+    anyQuerySucceeded = true;
+    if (item.payload.Status !== 0 && item.payload.Status !== undefined) continue;
+    const expectedType = item.rrType === 'A' ? 1 : 28;
+    for (const ans of item.payload.Answer || []) {
+      if (ans.type === expectedType && typeof ans.data === 'string' && ans.data.trim()) {
+        records.push({ address: ans.data.trim(), family: item.rrType === 'A' ? 4 : 6 });
+      }
     }
   }
 
@@ -127,8 +154,12 @@ export async function resolveAndValidateUpstreamDns(
     if (lookupFn) {
       try {
         records = await lookupFn(cleanHost, { all: true });
-      } catch {
-        throw new ProxyError('UPSTREAM_UNREACHABLE', `Failed to resolve upstream hostname "${cleanHost}".`, 502);
+      } catch (dnsErr) {
+        if (isUnsupportedNodeCompatError(dnsErr) && NATIVE_FETCH && isNativeFetchImpl(NATIVE_FETCH)) {
+          records = await resolveViaCloudflareDoH(cleanHost, NATIVE_FETCH);
+        } else {
+          throw new ProxyError('UPSTREAM_UNREACHABLE', `Failed to resolve upstream hostname "${cleanHost}".`, 502);
+        }
       }
     } else if (NATIVE_FETCH && isNativeFetchImpl(NATIVE_FETCH)) {
       // Non-Node runtime (e.g. Cloudflare Workers): enforce fail-closed DoH resolution
@@ -167,6 +198,10 @@ async function tryLoadNodeHttp(): Promise<{
   http: typeof import('node:http');
   Readable: typeof import('node:stream').Readable;
 } | null> {
+  // Cloudflare Workers nodejs_compat exposes node:http/https without options.lookup support
+  if (isCloudflareWorkersRuntime()) {
+    return null;
+  }
   try {
     const [httpsMod, httpMod, streamMod] = await Promise.all([
       import('node:https'),
@@ -208,16 +243,19 @@ async function pinnedNodeHttpRequest(
     );
   }
 
-  const nodeNet = await tryLoadNodeHttp();
-  if (!nodeNet) {
-    // Non-Node runtime (Cloudflare Workers): DoH IP validation already passed; execute native Worker fetch with manual redirects
-    return fallbackFetch(targetUrl, {
+  const executeNativeFallback = () =>
+    fallbackFetch(targetUrl, {
       method: init.method,
       headers: init.headers,
       body: init.body as BodyInit | undefined,
       redirect: 'manual',
       signal: init.signal,
     });
+
+  const nodeNet = await tryLoadNodeHttp();
+  if (!nodeNet) {
+    // Non-Node runtime (Cloudflare Workers): DNS/DoH IP validation already passed; execute native Worker fetch with manual redirects
+    return executeNativeFallback();
   }
 
   const { https, http, Readable } = nodeNet;
@@ -250,42 +288,71 @@ async function pinnedNodeHttpRequest(
   };
 
   return new Promise<Response>((resolve, reject) => {
-    const req = transport.request(
-      parsed,
-      {
-        method: init.method,
-        headers: plainHeaders,
-        lookup: pinnedLookup as unknown as typeof import('node:dns').lookup,
-        signal: init.signal,
-        servername: parsed.protocol === 'https:' ? parsed.hostname : undefined,
-      },
-      (res) => {
-        const resHeaders = new Headers();
-        for (const [k, v] of Object.entries(res.headers)) {
-          if (v === undefined) continue;
-          if (Array.isArray(v)) {
-            for (const item of v) resHeaders.append(k, item);
-          } else {
-            resHeaders.set(k, v);
+    let settled = false;
+    const settleFallback = () => {
+      if (settled) return;
+      settled = true;
+      executeNativeFallback().then(resolve, reject);
+    };
+
+    let req: ReturnType<typeof transport.request>;
+    try {
+      req = transport.request(
+        parsed,
+        {
+          method: init.method,
+          headers: plainHeaders,
+          lookup: pinnedLookup as unknown as typeof import('node:dns').lookup,
+          signal: init.signal,
+          servername: parsed.protocol === 'https:' ? parsed.hostname : undefined,
+        },
+        (res) => {
+          if (settled) return;
+          settled = true;
+          const resHeaders = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (v === undefined) continue;
+            if (Array.isArray(v)) {
+              for (const item of v) resHeaders.append(k, item);
+            } else {
+              resHeaders.set(k, v);
+            }
           }
+          const status = res.statusCode ?? 502;
+          const bodyStream =
+            status === 204 || status === 304 || init.method.toUpperCase() === 'HEAD'
+              ? null
+              : (Readable.toWeb(res) as ReadableStream);
+          resolve(
+            new Response(bodyStream, {
+              status,
+              statusText: res.statusMessage || '',
+              headers: resHeaders,
+            })
+          );
         }
-        const status = res.statusCode ?? 502;
-        const bodyStream =
-          status === 204 || status === 304 || init.method.toUpperCase() === 'HEAD'
-            ? null
-            : (Readable.toWeb(res) as ReadableStream);
-        resolve(
-          new Response(bodyStream, {
-            status,
-            statusText: res.statusMessage || '',
-            headers: resHeaders,
-          })
-        );
+      );
+    } catch (syncErr) {
+      if (isUnsupportedNodeCompatError(syncErr)) {
+        settleFallback();
+        return;
       }
-    );
+      if (!settled) {
+        settled = true;
+        reject(syncErr);
+      }
+      return;
+    }
 
     req.on('error', (err) => {
-      reject(err);
+      if (!settled && isUnsupportedNodeCompatError(err)) {
+        settleFallback();
+        return;
+      }
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
     });
 
     if (init.body !== undefined) {
@@ -626,9 +693,13 @@ export async function forwardToUpstream(
         504
       );
     }
+    const reason =
+      err instanceof Error && err.message
+        ? ` (${err.message.replace(/[\r\n]+/g, ' ').slice(0, 120)})`
+        : '';
     throw new ProxyError(
       'UPSTREAM_UNREACHABLE',
-      `Failed to connect to upstream Worker "${target.upstreamHostname}".`,
+      `Failed to connect to upstream Worker "${target.upstreamHostname}"${reason}.`,
       502
     );
   } finally {

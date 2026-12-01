@@ -180,7 +180,7 @@ export function ProxyCreateWizard({
           title="1. Primary Gateway Account & Zone (Account A)"
           description="Cloudflare zone and gateway Worker script that accepts public traffic."
           icon={Globe}
-          variant="orange"
+          variant="neutral"
         >
           <div className="space-y-4">
             <FormField id={`${baseId}-pri-acct`} label="Primary Cloudflare Account" required>
@@ -239,7 +239,7 @@ export function ProxyCreateWizard({
           title="2. Secondary Target Account & Worker (Account B / C)"
           description="Target account and Worker script handling forwarded requests."
           icon={Server}
-          variant="indigo"
+          variant="neutral"
         >
           <div className="space-y-4">
             <FormField id={`${baseId}-sec-acct`} label="Secondary Cloudflare Account" required>
@@ -278,11 +278,11 @@ export function ProxyCreateWizard({
               </Select>
             </FormField>
 
-            <Card variant="neutral" padding="sm" className="space-y-2.5 text-xs">
+            <Card variant="compact" padding="sm" className="space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-stone-700 dark:text-stone-300">Verified Upstream URL</span>
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">Verified Upstream URL</span>
                 {inspectingUrl && (
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400">Checking Cloudflare API...</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Checking Cloudflare API...</span>
                 )}
               </div>
 
@@ -417,7 +417,7 @@ export function ProxyCreateWizard({
           {dnsCheckResult && (
             <Card variant="compact" padding="sm" className="text-xs space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-stone-900 dark:text-white">
+                <span className="font-medium text-zinc-950 dark:text-zinc-50">
                   DNS Inspection Result: <span className="font-mono">{dnsCheckResult.hostname}</span>
                 </span>
                 {dnsCheckResult.permissionGranted && !dnsCheckResult.hasProxiedRecord && userRole !== 'viewer' && (
@@ -443,7 +443,7 @@ export function ProxyCreateWizard({
             </Card>
           )}
 
-          <div className="pt-3 border-t border-stone-200 dark:border-[#35241a] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <Switch
               id={`${baseId}-hdr-xfh`}
               checked={headerPolicy.addForwardedHost}
@@ -470,13 +470,13 @@ export function ProxyCreateWizard({
             />
           </div>
 
-          <details className="group rounded-xl border border-stone-200 dark:border-[#35241a] bg-orange-50/40 dark:bg-[#120c09]">
+          <details className="group rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60">
             <summary className="list-none cursor-pointer px-4 py-3 flex items-center justify-between gap-3 text-xs select-none">
-              <span className="font-semibold text-stone-900 dark:text-white flex items-center gap-2">
+              <span className="font-semibold text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
                 <Shield className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
                 <span>Edge Gateway Policies (Enforced at Proxy Edge)</span>
               </span>
-              <span className="flex items-center gap-2 text-[11px] font-mono text-stone-500 dark:text-stone-400">
+              <span className="flex items-center gap-2 text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
                 <span>
                   {activePolicyCount > 0
                     ? `${activePolicyCount} active`
@@ -485,7 +485,7 @@ export function ProxyCreateWizard({
                 <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
               </span>
             </summary>
-            <div className="px-4 pb-4 pt-2 border-t border-stone-200/80 dark:border-[#35241a] space-y-4 text-xs">
+            <div className="px-4 pb-4 pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-4 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <FormField id={`${baseId}-gw-rl`} label="Rate Limit (req / min per IP)">
                   <Input
@@ -557,7 +557,7 @@ export function ProxyCreateWizard({
                         type="button"
                         onClick={onToggleShowGwApiKey}
                         aria-label={showGwApiKey ? 'Hide API key' : 'Show API key'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                       >
                         {showGwApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -587,7 +587,7 @@ export function ProxyCreateWizard({
                         type="button"
                         onClick={onToggleShowGwJwtSecret}
                         aria-label={showGwJwtSecret ? 'Hide JWT secret' : 'Show JWT secret'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                       >
                         {showGwJwtSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -599,8 +599,8 @@ export function ProxyCreateWizard({
           </details>
 
           <Card variant="compact" padding="md" className="text-xs space-y-2">
-            <div className="font-semibold text-stone-900 dark:text-white">Deployment Review Summary</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-stone-600 dark:text-stone-300 font-mono">
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50">Deployment Review Summary</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-zinc-600 dark:text-zinc-300 font-mono">
               <div>Primary Account: {primaryAccountSelected?.alias || primaryAccountSelected?.accountName || '—'}</div>
               <div>Zone: {selectedZone?.name || '—'}</div>
               <div>Public Hostname: {publicHostname || '—'}</div>
@@ -612,8 +612,8 @@ export function ProxyCreateWizard({
             </div>
           </Card>
 
-          <Card variant="amber" padding="md" className="text-xs text-stone-700 dark:text-stone-300 space-y-2.5">
-            <div className="font-semibold text-stone-900 dark:text-white">
+          <Card variant="amber" padding="md" className="text-xs text-zinc-700 dark:text-zinc-300 space-y-2.5">
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50">
               DNS &amp; Cloudflare Wildcard Route Requirements
             </div>
             <p className="leading-relaxed">
@@ -621,7 +621,7 @@ export function ProxyCreateWizard({
               proxied traffic after DNS resolution. Wildcard Custom Domains are not supported by Cloudflare. Ensure a
               proxied DNS record exists in Account A before serving live production traffic.
             </p>
-            <label className="inline-flex items-center gap-2 font-medium text-stone-900 dark:text-white cursor-pointer">
+            <label className="inline-flex items-center gap-2 font-medium text-zinc-950 dark:text-zinc-50 cursor-pointer">
               <input
                 type="checkbox"
                 required
@@ -638,11 +638,11 @@ export function ProxyCreateWizard({
 
           {wizardSteps.length > 0 && (
             <Card variant="compact" padding="md" className="text-xs space-y-1.5">
-              <div className="font-semibold text-stone-900 dark:text-white">Execution Steps</div>
+              <div className="font-semibold text-zinc-950 dark:text-zinc-50">Execution Steps</div>
               {wizardSteps.map((st, idx) => (
                 <div key={idx} className="flex items-center justify-between gap-2">
                   <span className="font-mono">{st.step}</span>
-                  <span className="text-stone-600 dark:text-stone-300 flex-1">{st.message}</span>
+                  <span className="text-zinc-600 dark:text-zinc-300 flex-1">{st.message}</span>
                   <StatusIndicator status={st.status === 'completed' ? 'active' : st.status} />
                 </div>
               ))}

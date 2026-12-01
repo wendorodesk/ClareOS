@@ -587,7 +587,7 @@ export function ResourcesView({
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
             <MetricCard
-              variant="orange"
+              variant="neutral"
               icon={Database}
               label="D1 Databases"
               value={resources?.d1.length ?? 0}
@@ -597,7 +597,7 @@ export function ResourcesView({
               }}
             />
             <MetricCard
-              variant="indigo"
+              variant="neutral"
               icon={HardDrive}
               label="R2 Buckets"
               value={resources?.r2.length ?? 0}
@@ -607,7 +607,7 @@ export function ResourcesView({
               }}
             />
             <MetricCard
-              variant="teal"
+              variant="neutral"
               icon={Layers}
               label="KV Namespaces"
               value={resources?.kv.length ?? 0}
@@ -617,7 +617,7 @@ export function ResourcesView({
               }}
             />
             <MetricCard
-              variant="violet"
+              variant="neutral"
               icon={Server}
               label="Queues"
               value={resources?.queues.length ?? 0}
@@ -627,7 +627,7 @@ export function ResourcesView({
               }}
             />
             <MetricCard
-              variant="emerald"
+              variant="neutral"
               icon={Globe}
               label="Domains & Zones"
               value={(resources?.customDomains?.length ?? 0) + (resources?.zones?.length ?? 0)}
@@ -650,7 +650,7 @@ export function ResourcesView({
                 title="Account Resource Composition"
                 subtitle="Live inventory distribution across D1, R2, KV, Queues, and Domains"
                 icon={Database}
-                variant="cyan"
+                variant="neutral"
               >
                 <DonutChart
                   centerLabel="Resources"
@@ -706,7 +706,7 @@ export function ResourcesView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                         <th className="py-2.5 px-4 font-medium">Database Name</th>
                         <th className="py-2.5 px-4 font-medium">UUID</th>
                         <th className="py-2.5 px-4 font-medium">Tables / Size</th>
@@ -714,27 +714,27 @@ export function ResourcesView({
                         <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {resources?.d1.map((db) => (
-                        <tr key={db.uuid} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="py-3 px-4 font-medium text-stone-900 dark:text-white">{db.name}</td>
-                          <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">
+                        <tr key={db.uuid} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-3 px-4 font-medium text-zinc-950 dark:text-zinc-50">{db.name}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">
                             <div className="inline-flex items-center gap-1.5">
                               <span>{db.uuid}</span>
                               <button
                                 type="button"
                                 onClick={() => copyIdentifier(db.uuid, 'D1 UUID')}
                                 aria-label={`Copy UUID for ${db.name}`}
-                                className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 rounded"
+                                className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded"
                               >
                                 <Copy className="w-3 h-3" />
                               </button>
                             </div>
                           </td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                          <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                             {db.num_tables ?? '—'} tables · {db.file_size ? `${Math.round(db.file_size / 1024)} KB` : '—'}
                           </td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                             {db.created_at ? formatDateTime(db.created_at) : '—'}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -809,19 +809,19 @@ export function ResourcesView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                         <th className="py-2.5 px-4 font-medium">Bucket Name</th>
                         <th className="py-2.5 px-4 font-medium">Location</th>
                         <th className="py-2.5 px-4 font-medium">Created</th>
                         <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {resources?.r2.map((b) => (
-                        <tr key={b.name} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-stone-900 dark:text-white">{b.name}</td>
-                          <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">{b.location || 'auto'}</td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                        <tr key={b.name} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-medium text-zinc-950 dark:text-zinc-50">{b.name}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">{b.location || 'auto'}</td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                             {b.creation_date ? formatDateTime(b.creation_date) : '—'}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -892,24 +892,24 @@ export function ResourcesView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                         <th className="py-2.5 px-4 font-medium">Namespace Title</th>
                         <th className="py-2.5 px-4 font-medium">Namespace ID</th>
                         <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {resources?.kv.map((ns) => (
-                        <tr key={ns.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="py-3 px-4 font-medium text-stone-900 dark:text-white">{ns.title}</td>
-                          <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">
+                        <tr key={ns.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-3 px-4 font-medium text-zinc-950 dark:text-zinc-50">{ns.title}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">
                             <div className="inline-flex items-center gap-1.5">
                               <span>{ns.id}</span>
                               <button
                                 type="button"
                                 onClick={() => copyIdentifier(ns.id, 'KV Namespace ID')}
                                 aria-label={`Copy Namespace ID for ${ns.title}`}
-                                className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 rounded"
+                                className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded"
                               >
                                 <Copy className="w-3 h-3" />
                               </button>
@@ -987,19 +987,19 @@ export function ResourcesView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                         <th className="py-2.5 px-4 font-medium">Queue Name</th>
                         <th className="py-2.5 px-4 font-medium">Queue ID</th>
                         <th className="py-2.5 px-4 font-medium">Producers / Consumers</th>
                         <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {resources?.queues.map((q) => (
-                        <tr key={q.queue_id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-stone-900 dark:text-white">{q.queue_name}</td>
-                          <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">{q.queue_id}</td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                        <tr key={q.queue_id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-medium text-zinc-950 dark:text-zinc-50">{q.queue_name}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">{q.queue_id}</td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                             {q.producers_total_count ?? 0} producers · {q.consumers_total_count ?? 0} consumers
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1058,7 +1058,7 @@ export function ResourcesView({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                         <th className="py-2.5 px-4 font-medium">Namespace Name</th>
                         <th className="py-2.5 px-4 font-medium">Namespace ID</th>
                         <th className="py-2.5 px-4 font-medium">Script</th>
@@ -1066,14 +1066,14 @@ export function ResourcesView({
                         <th className="py-2.5 px-4 font-medium">SQLite Storage</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {resources.durableObjects.map((doNs) => (
-                        <tr key={doNs.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="py-3 px-4 font-medium text-stone-900 dark:text-white">{doNs.name}</td>
-                          <td className="py-3 px-4 font-mono text-stone-500 dark:text-stone-400">{doNs.id}</td>
-                          <td className="py-3 px-4 font-mono text-stone-600 dark:text-stone-300">{doNs.script || '—'}</td>
-                          <td className="py-3 px-4 font-mono text-stone-600 dark:text-stone-300">{doNs.class || '—'}</td>
-                          <td className="py-3 px-4 font-mono text-stone-700 dark:text-stone-200">
+                        <tr key={doNs.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-3 px-4 font-medium text-zinc-950 dark:text-zinc-50">{doNs.name}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-500 dark:text-zinc-400">{doNs.id}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-600 dark:text-zinc-300">{doNs.script || '—'}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-600 dark:text-zinc-300">{doNs.class || '—'}</td>
+                          <td className="py-3 px-4 font-mono text-zinc-700 dark:text-zinc-200">
                             {doNs.use_sqlite ? 'SQLite' : 'KV-backed'}
                           </td>
                         </tr>
@@ -1242,9 +1242,9 @@ export function ResourcesView({
         {bindTarget && (
           <form id={`${baseId}-bind-resource-form`} onSubmit={handleBindToProject} className="space-y-4 text-xs">
             <Card variant="compact" padding="sm" className="font-mono">
-              <div className="text-stone-500 dark:text-stone-400">Resource ({bindTarget.bindingType})</div>
-              <div className="text-stone-900 dark:text-white mt-0.5 font-medium">{bindTarget.resourceName}</div>
-              <div className="text-[11px] text-stone-400 mt-0.5 break-all">{bindTarget.resourceId}</div>
+              <div className="text-zinc-500 dark:text-zinc-400">Resource ({bindTarget.bindingType})</div>
+              <div className="text-zinc-950 dark:text-zinc-50 mt-0.5 font-medium">{bindTarget.resourceName}</div>
+              <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5 break-all">{bindTarget.resourceId}</div>
             </Card>
             <FormField id={`${baseId}-bind-project`} label="Target Worker Project" required>
               <Select

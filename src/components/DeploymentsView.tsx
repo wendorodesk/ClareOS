@@ -611,7 +611,7 @@ export function DeploymentsView({
               title="Launch Percentage Canary Rollout"
               description="Shift live Worker version traffic gradually across a Cloudflare script."
               icon={GitMerge}
-              variant="violet"
+              variant="neutral"
               actions={
                 <Button
                   variant="outline"
@@ -739,9 +739,9 @@ export function DeploymentsView({
                   </FormField>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-violet-200/70 dark:border-violet-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-stone-700 dark:text-stone-300">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-700 dark:text-zinc-300">
                       <input
                         type="checkbox"
                         checked={autoRollbackEnabled}
@@ -758,7 +758,7 @@ export function DeploymentsView({
                       step={0.5}
                       value={errorThresholdPercent}
                       onChange={(e) => setErrorThresholdPercent(Number(e.target.value))}
-                      className="w-20 min-h-[34px] px-2.5 py-1 rounded-lg border border-stone-300 dark:border-[#3d291d] bg-white dark:bg-[#140d09] text-stone-900 dark:text-stone-100 font-mono"
+                      className="w-20 min-h-[34px] px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 font-mono"
                     />
                     <span>%</span>
                   </div>
@@ -782,7 +782,7 @@ export function DeploymentsView({
             variant="neutral"
             noPadding
             actions={
-              <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+              <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                 {canaries.length} rollout(s)
               </span>
             }
@@ -797,7 +797,7 @@ export function DeploymentsView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                       <th className="py-2.5 px-4 font-medium">Account / Script</th>
                       <th className="py-2.5 px-4 font-medium">Versions (Stable → Canary)</th>
                       <th className="py-2.5 px-4 font-medium">Traffic Split</th>
@@ -805,26 +805,26 @@ export function DeploymentsView({
                       <th className="py-2.5 px-4 font-medium text-right">Controls</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {canaries.map((c) => {
                       const draftPct = splitDrafts[c.id] ?? c.canary_percentage;
                       return (
-                        <tr key={c.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                        <tr key={c.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="font-mono font-medium text-stone-900 dark:text-white">{c.script_name}</div>
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400">{c.account_name}</div>
+                            <div className="font-mono font-medium text-zinc-950 dark:text-zinc-50">{c.script_name}</div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{c.account_name}</div>
                           </td>
-                          <td className="py-3 px-4 font-mono text-[11px] text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono text-[11px] text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
                             <div>stable: {c.stable_version_id.slice(0, 12)}</div>
                             <div>canary: {c.canary_version_id.slice(0, 12)}</div>
                           </td>
-                          <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap text-zinc-700 dark:text-zinc-300">
                             <div>
                               {100 - c.canary_percentage}% stable · {c.canary_percentage}% canary
                             </div>
-                            <div className="w-36 h-1.5 rounded-full bg-stone-200 dark:bg-[#2a1c13] overflow-hidden mt-1">
+                            <div className="w-36 h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden mt-1.5">
                               <div
-                                className="h-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 transition-all duration-300"
+                                className="h-full bg-orange-600 dark:bg-orange-500 transition-all duration-300"
                                 style={{ width: `${c.canary_percentage}%` }}
                               />
                             </div>
@@ -942,7 +942,7 @@ export function DeploymentsView({
               title="Launch Multi-Account Deployment Batch"
               description="Validate project source modules, verify all requirements, and deploy in one click or configure per-account overrides."
               icon={Rocket}
-              variant="primary"
+              variant="neutral"
               actions={
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -983,13 +983,13 @@ export function DeploymentsView({
             >
               {/* Preflight Requirements Checklist (flat hairline layout) */}
               {projectId && (
-                <div className="pb-5 mb-5 border-b border-stone-200 dark:border-[#35241a] space-y-3 text-xs">
+                <div className="pb-5 mb-5 border-b border-zinc-200 dark:border-zinc-800 space-y-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-semibold text-stone-900 dark:text-white">
+                    <div className="font-semibold text-zinc-950 dark:text-zinc-50">
                       Deployment Requirements Preflight
                     </div>
                     {preflight && (
-                      <div className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <div className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {preflight.summary.passedChecks} passed · {preflight.summary.warningChecks} warning ·{' '}
                         {preflight.summary.failedChecks} blocked · {preflight.summary.readyTargets}/
                         {preflight.summary.totalTargets} accounts ready
@@ -998,7 +998,7 @@ export function DeploymentsView({
                   </div>
 
                   {loadingPreflight && !preflight ? (
-                    <div className="text-stone-500 dark:text-stone-400 py-2">
+                    <div className="text-zinc-500 dark:text-zinc-400 py-2">
                       Checking source modules, bindings, credentials, and target accounts...
                     </div>
                   ) : preflight ? (
@@ -1006,7 +1006,7 @@ export function DeploymentsView({
                       {preflight.checks.map((chk) => (
                         <div
                           key={chk.id}
-                          className="flex items-start gap-2.5 py-1.5 border-b border-stone-100 dark:border-[#2a1d15] last:border-b-0"
+                          className="flex items-start gap-2.5 py-1.5 border-b border-zinc-100 dark:border-zinc-800/80 last:border-b-0"
                         >
                           {chk.status === 'pass' ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -1017,7 +1017,7 @@ export function DeploymentsView({
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className="font-medium text-stone-900 dark:text-white">{chk.label}</span>
+                              <span className="font-medium text-zinc-950 dark:text-zinc-50">{chk.label}</span>
                               <span
                                 className={
                                   chk.status === 'pass'
@@ -1030,9 +1030,9 @@ export function DeploymentsView({
                                 {chk.status === 'pass' ? 'Pass' : chk.status === 'warn' ? 'Warning' : 'Blocked'}
                               </span>
                             </div>
-                            <div className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5">{chk.detail}</div>
+                            <div className="text-[11px] text-zinc-600 dark:text-zinc-300 mt-0.5">{chk.detail}</div>
                             {chk.remediation && (
-                              <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
                                 Fix: {chk.remediation}
                               </div>
                             )}
@@ -1043,7 +1043,7 @@ export function DeploymentsView({
                   ) : null}
 
                   {preflight?.canAutoApproveBindings && (
-                    <label className="inline-flex items-center gap-2 pt-1 cursor-pointer text-stone-700 dark:text-stone-300">
+                    <label className="inline-flex items-center gap-2 pt-1 cursor-pointer text-zinc-700 dark:text-zinc-300">
                       <input
                         type="checkbox"
                         checked={approvePendingBindings}
@@ -1109,13 +1109,13 @@ export function DeploymentsView({
                 {/* Target Account Selection & Script Overrides */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="font-medium text-stone-700 dark:text-stone-300">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
                       5. Target Cloudflare Accounts ({selectedAccounts.size} of {connectedAccounts.length} selected)
                     </span>
                     <div className="flex items-center gap-3">
                       {connectedAccounts.length > 4 && (
                         <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                           <Input
                             type="text"
                             compact
@@ -1144,13 +1144,13 @@ export function DeploymentsView({
                   </div>
 
                   {connectedAccounts.length === 0 ? (
-                    <div className="p-4 rounded-xl border border-stone-200 dark:border-[#35241a] bg-white dark:bg-[#120c09] text-xs text-stone-500 dark:text-stone-400">
+                    <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 text-xs text-zinc-500 dark:text-zinc-400">
                       No connected Cloudflare accounts available. Connect at least one account before deploying.
                     </div>
                   ) : (
-                    <div className="bg-white dark:bg-[#120c09] border border-stone-200 dark:border-[#35241a] rounded-xl divide-y divide-stone-100 dark:divide-[#2a1d15] max-h-60 overflow-y-auto">
+                    <div className="bg-white dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-100 dark:divide-zinc-800/80 max-h-60 overflow-y-auto">
                       {filteredTargetAccounts.length === 0 ? (
-                        <div className="p-4 text-center text-xs text-stone-500 dark:text-stone-400">
+                        <div className="p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
                           No connected accounts match &ldquo;{targetAccountSearch}&rdquo;.
                         </div>
                       ) : (
@@ -1162,8 +1162,8 @@ export function DeploymentsView({
                               key={acct.id}
                               className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors ${
                                 checked
-                                  ? 'bg-orange-50/80 dark:bg-orange-950/25'
-                                  : 'hover:bg-orange-50/40 dark:hover:bg-[#221710]/60'
+                                  ? 'bg-orange-50/60 dark:bg-orange-500/10'
+                                  : 'hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40'
                               }`}
                             >
                               <button
@@ -1174,13 +1174,13 @@ export function DeploymentsView({
                                 {checked ? (
                                   <CheckSquare className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
                                 ) : (
-                                  <Square className="w-4 h-4 text-stone-400 shrink-0" />
+                                  <Square className="w-4 h-4 text-zinc-400 shrink-0" />
                                 )}
                                 <div>
-                                  <div className="font-medium text-stone-900 dark:text-white">
+                                  <div className="font-medium text-zinc-950 dark:text-zinc-50">
                                     {acct.alias ? `${acct.alias} (${acct.accountName})` : acct.accountName}
                                   </div>
-                                  <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                                  <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                                     {acct.cfAccountId}
                                     {targetPreflight && (
                                       <>
@@ -1193,7 +1193,7 @@ export function DeploymentsView({
                               </button>
 
                               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                                <span className="text-[11px] text-stone-500 dark:text-stone-400">Target Script:</span>
+                                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Target Script:</span>
                                 <Input
                                   type="text"
                                   compact
@@ -1261,14 +1261,14 @@ export function DeploymentsView({
                   <>
                     <a
                       href={`/api/deployments/batches/${activeBatchFilter}/export?format=csv`}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#1c140e] text-stone-700 dark:text-stone-200 hover:bg-orange-50/50 dark:hover:bg-[#261a13]"
+                      className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>CSV</span>
                     </a>
                     <a
                       href={`/api/deployments/batches/${activeBatchFilter}/export?format=json`}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#1c140e] text-stone-700 dark:text-stone-200 hover:bg-orange-50/50 dark:hover:bg-[#261a13]"
+                      className="min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>JSON</span>
@@ -1288,7 +1288,7 @@ export function DeploymentsView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                       <th className="py-2.5 px-4 font-medium">Target Account</th>
                       <th className="py-2.5 px-4 font-medium">Script / Project</th>
                       <th className="py-2.5 px-4 font-medium">Mode</th>
@@ -1298,22 +1298,22 @@ export function DeploymentsView({
                       <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {visibleJobs.map((job) => (
-                      <tr key={job.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                      <tr key={job.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <div className="font-medium text-stone-900 dark:text-white">{job.account_name}</div>
-                          <div className="font-mono text-[11px] text-stone-400">{job.cf_account_id}</div>
+                          <div className="font-medium text-zinc-950 dark:text-zinc-50">{job.account_name}</div>
+                          <div className="font-mono text-[11px] text-zinc-400">{job.cf_account_id}</div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <div className="font-mono font-medium text-stone-900 dark:text-white">
+                          <div className="font-mono font-medium text-zinc-950 dark:text-zinc-50">
                             {job.target_script_name}
                           </div>
-                          <div className="text-stone-500 dark:text-stone-400">
+                          <div className="text-zinc-500 dark:text-zinc-400">
                             {job.project_name} · {job.environment_name}
                           </div>
                         </td>
-                        <td className="py-3 px-4 font-mono text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                        <td className="py-3 px-4 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                           {job.mode}
                         </td>
                         <td className="py-3 px-4">
@@ -1324,10 +1324,10 @@ export function DeploymentsView({
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-mono tabular-nums text-stone-600 dark:text-stone-300">
+                        <td className="py-3 px-4 font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
                           {job.attempt_count}/{job.max_attempts}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                           {job.duration_ms ? `${job.duration_ms} ms` : '—'}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
@@ -1354,7 +1354,7 @@ export function DeploymentsView({
                                 variant="outline"
                                 size="xs"
                                 onClick={() => handleRetry(job.id)}
-                                className="border-orange-200 dark:border-orange-900 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/40"
+                                className="border-orange-200 dark:border-orange-900/60 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/40"
                               >
                                 <RotateCcw className="w-3 h-3" />
                                 <span>Retry</span>
@@ -1365,7 +1365,7 @@ export function DeploymentsView({
                                 variant="outline"
                                 size="xs"
                                 onClick={() => setConfirmCancelJob(job)}
-                                className="text-stone-600 dark:text-stone-300 hover:text-red-600"
+                                className="text-zinc-600 dark:text-zinc-300 hover:text-red-600"
                               >
                                 <Ban className="w-3 h-3" />
                                 <span>Cancel</span>
@@ -1430,17 +1430,17 @@ export function DeploymentsView({
       >
         {diagnosisResult && (
           <div className="space-y-4 text-xs">
-            <Card variant="violet" padding="sm">
-              <p className="text-stone-800 dark:text-stone-200 leading-relaxed">{diagnosisResult.summary}</p>
+            <Card variant="compact" padding="sm">
+              <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed">{diagnosisResult.summary}</p>
             </Card>
             <div className="pt-2">
-              <div className="font-semibold text-stone-900 dark:text-white mb-1">Root Cause</div>
-              <p className="text-stone-600 dark:text-stone-300 leading-relaxed">{diagnosisResult.rootCause}</p>
+              <div className="font-semibold text-zinc-950 dark:text-zinc-50 mb-1">Root Cause</div>
+              <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">{diagnosisResult.rootCause}</p>
             </div>
             {diagnosisResult.remediationSteps.length > 0 && (
-              <div className="pt-3 border-t border-stone-200 dark:border-[#35241a]">
-                <div className="font-semibold text-stone-900 dark:text-white mb-1.5">Remediation Steps</div>
-                <ol className="list-decimal list-inside space-y-1.5 text-stone-600 dark:text-stone-300">
+              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="font-semibold text-zinc-950 dark:text-zinc-50 mb-1.5">Remediation Steps</div>
+                <ol className="list-decimal list-inside space-y-1.5 text-zinc-600 dark:text-zinc-300">
                   {diagnosisResult.remediationSteps.map((step, i) => (
                     <li key={i} className="leading-relaxed">
                       {step}
@@ -1475,13 +1475,13 @@ export function DeploymentsView({
         }
       >
         {inspectJob && (
-          <div className="p-4 rounded-xl bg-[#0e0906] text-stone-100 font-mono text-xs space-y-2 max-h-96 overflow-y-auto border border-[#35241a]">
+          <div className="p-4 rounded-xl bg-zinc-950 text-zinc-100 font-mono text-xs space-y-2 max-h-96 overflow-y-auto border border-zinc-800">
             {(!inspectJob.logs || inspectJob.logs.length === 0) && (
-              <div className="text-stone-400">No detailed log entries recorded for this deployment job.</div>
+              <div className="text-zinc-400">No detailed log entries recorded for this deployment job.</div>
             )}
             {(inspectJob.logs || []).map((entry, idx) => (
               <div key={idx} className="flex gap-3">
-                <span className="text-stone-500 shrink-0">{formatDateTime(entry.timestamp)}</span>
+                <span className="text-zinc-500 shrink-0">{formatDateTime(entry.timestamp)}</span>
                 <span
                   className={
                     entry.level === 'error'
@@ -1513,7 +1513,7 @@ export function DeploymentsView({
               href={platformReadiness.cloudflareDeployUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[38px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-gradient-to-r from-orange-600 to-amber-600 text-white hover:from-orange-700 hover:to-amber-700 transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-orange-600 hover:bg-orange-700 text-white transition-colors"
             >
               <Cloud className="w-3.5 h-3.5" />
               <span>Deploy to Cloudflare</span>
@@ -1524,12 +1524,12 @@ export function DeploymentsView({
       >
         <div className="space-y-4 text-xs">
           {loadingPlatform ? (
-            <div className="py-6 text-center text-stone-500 dark:text-stone-400">
+            <div className="py-6 text-center text-zinc-500 dark:text-zinc-400">
               Checking Cloudflare platform deployment requirements...
             </div>
           ) : platformReadiness ? (
             <>
-              <div className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {platformReadiness.checks.map((chk) => (
                   <div key={chk.id} className="py-2.5 flex items-start gap-2.5">
                     {chk.status === 'pass' ? (
@@ -1541,7 +1541,7 @@ export function DeploymentsView({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-stone-900 dark:text-white">{chk.label}</span>
+                        <span className="font-semibold text-zinc-950 dark:text-zinc-50">{chk.label}</span>
                         <span
                           className={
                             chk.status === 'pass'
@@ -1554,24 +1554,24 @@ export function DeploymentsView({
                           {chk.status === 'pass' ? 'Ready' : chk.status === 'warn' ? 'Auto-provisioned' : 'Blocked'}
                         </span>
                       </div>
-                      <p className="text-stone-600 dark:text-stone-300 mt-0.5">{chk.detail}</p>
+                      <p className="text-zinc-600 dark:text-zinc-300 mt-0.5">{chk.detail}</p>
                       {chk.remediation && (
-                        <p className="text-stone-500 dark:text-stone-400 mt-0.5">{chk.remediation}</p>
+                        <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">{chk.remediation}</p>
                       )}
                     </div>
                   </div>
                 ))}
               </div>
 
-              <div className="pt-3 border-t border-stone-200 dark:border-[#35241a] space-y-2">
-                <div className="font-semibold text-stone-900 dark:text-white">One-Command Terminal Deploy</div>
-                <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
+              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                <div className="font-semibold text-zinc-950 dark:text-zinc-50">One-Command Terminal Deploy</div>
+                <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
                   Verifies TypeScript, builds production assets, provisions D1/R2/KV bindings, and automatically
                   generates missing <code className="font-mono">ENCRYPTION_KEY</code>,{' '}
                   <code className="font-mono">SESSION_SECRET</code>, and <code className="font-mono">APP_URL</code>{' '}
                   secrets on Cloudflare:
                 </p>
-                <pre className="p-3 rounded-lg bg-[#0e0906] text-stone-100 font-mono text-[11px] overflow-x-auto border border-[#35241a]">
+                <pre className="p-3 rounded-lg bg-zinc-950 text-zinc-100 font-mono text-[11px] overflow-x-auto border border-zinc-800">
                   {`${platformReadiness.preflightCommand}\n${platformReadiness.deployCommand}`}
                 </pre>
               </div>

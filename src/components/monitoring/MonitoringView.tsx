@@ -339,7 +339,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
 
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 gap-4">
         <MetricCard
-          variant={successRate !== null && successRate < 90 ? 'amber' : 'emerald'}
+          variant={successRate !== null && successRate < 90 ? 'amber' : 'neutral'}
           icon={Gauge}
           label="Deployment Success Rate"
           value={successRate !== null ? `${successRate}%` : '—'}
@@ -350,21 +350,21 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
           }
         />
         <MetricCard
-          variant="orange"
+          variant="neutral"
           icon={RotateCcw}
           label="Queue Retry Attempts"
           value={metrics?.retryAttempts ?? 0}
           hint="Transient Cloudflare retries"
         />
         <MetricCard
-          variant={(metrics?.syncErrorAccounts ?? 0) > 0 ? 'rose' : 'teal'}
+          variant={(metrics?.syncErrorAccounts ?? 0) > 0 ? 'rose' : 'neutral'}
           icon={AlertTriangle}
           label="Sync Errors"
           value={metrics?.syncErrorAccounts ?? 0}
           hint={(metrics?.syncErrorAccounts ?? 0) > 0 ? 'Attention required' : 'All accounts synced'}
         />
         <MetricCard
-          variant="indigo"
+          variant="neutral"
           icon={Clock}
           label="Average Duration"
           value={metrics?.avgDurationMs ? `${metrics.avgDurationMs} ms` : '—'}
@@ -373,7 +373,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
       </div>
 
       <Card padding="none" className="overflow-hidden">
-        <div className="px-4 pt-1 border-b border-stone-200/80 dark:border-[#35241a]">
+        <div className="px-4 pt-1 border-b border-zinc-200 dark:border-zinc-800">
           <Tabs tabs={tabs} activeTab={logTab} onChange={setLogTab} ariaLabel="Monitoring log views" />
         </div>
 
@@ -392,7 +392,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                         <th className="hidden sm:table-cell py-2.5 px-3 font-medium">Started</th>
                         <th className="py-2.5 px-3 font-medium">Account / Script</th>
                         <th className="hidden md:table-cell py-2.5 px-3 font-medium">Attempt</th>
@@ -400,21 +400,21 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                         <th className="py-2.5 px-3 font-medium">Result</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {activity.recentAttempts.map((a) => (
-                        <tr key={String(a.id)} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="hidden sm:table-cell py-2.5 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                        <tr key={String(a.id)} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="hidden sm:table-cell py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                             {formatDateTime(String(a.started_at))}
                           </td>
                           <td className="py-2.5 px-3 min-w-0">
-                            <span className="text-stone-800 dark:text-stone-200">{String(a.account_name)}</span> ·{' '}
-                            <span className="font-mono text-stone-900 dark:text-white">{String(a.target_script_name)}</span>
-                            <div className="sm:hidden text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-0.5">
+                            <span className="text-zinc-800 dark:text-zinc-200">{String(a.account_name)}</span> ·{' '}
+                            <span className="font-mono text-zinc-950 dark:text-zinc-50">{String(a.target_script_name)}</span>
+                            <div className="sm:hidden text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
                               #{String(a.attempt_number)} · {formatDateTime(String(a.started_at))}
                             </div>
                           </td>
                           <td className="hidden md:table-cell py-2.5 px-3 font-mono tabular-nums">#{String(a.attempt_number)}</td>
-                          <td className="hidden lg:table-cell py-2.5 px-3 font-mono text-stone-500 dark:text-stone-400">
+                          <td className="hidden lg:table-cell py-2.5 px-3 font-mono text-zinc-500 dark:text-zinc-400">
                             {String(a.http_status || '—')} · {String(a.cf_ray_id || '—')}
                           </td>
                           <td className="py-2.5 px-3">
@@ -446,7 +446,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                         <th className="hidden sm:table-cell py-2.5 px-3 font-medium">Timestamp</th>
                         <th className="hidden md:table-cell py-2.5 px-3 font-medium">Actor</th>
                         <th className="py-2.5 px-3 font-medium">Action</th>
@@ -454,22 +454,22 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                         <th className="py-2.5 px-3 font-medium">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {activity.auditLogs.map((l) => (
-                        <tr key={String(l.id)} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                          <td className="hidden sm:table-cell py-2.5 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                        <tr key={String(l.id)} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="hidden sm:table-cell py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                             {formatDateTime(String(l.created_at))}
                           </td>
-                          <td className="hidden md:table-cell py-2.5 px-3 text-stone-800 dark:text-stone-200">
+                          <td className="hidden md:table-cell py-2.5 px-3 text-zinc-800 dark:text-zinc-200">
                             {String(l.actor_email || 'System')}
                           </td>
                           <td className="py-2.5 px-3 min-w-0">
-                            <div className="font-mono text-stone-900 dark:text-white truncate">{String(l.action)}</div>
-                            <div className="md:hidden text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                            <div className="font-mono text-zinc-950 dark:text-zinc-50 truncate">{String(l.action)}</div>
+                            <div className="md:hidden text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                               {String(l.actor_email || 'System')} · {formatDateTime(String(l.created_at))}
                             </div>
                           </td>
-                          <td className="hidden lg:table-cell py-2.5 px-3 font-mono text-stone-500 dark:text-stone-400">
+                          <td className="hidden lg:table-cell py-2.5 px-3 font-mono text-zinc-500 dark:text-zinc-400">
                             {String(l.resource_type)} {l.resource_id ? `· ${String(l.resource_id).slice(0, 12)}` : ''}
                           </td>
                           <td className="py-2.5 px-3">
@@ -573,24 +573,24 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
               )}
 
               <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                <MetricCard variant="orange" label="Edge Requests" value={analytics?.summary.requests ?? 0} />
+                <MetricCard variant="neutral" label="Edge Requests" value={analytics?.summary.requests ?? 0} />
                 <MetricCard
-                  variant={(analytics?.summary.errorRatePercent ?? 0) > 1 ? 'rose' : 'emerald'}
+                  variant={(analytics?.summary.errorRatePercent ?? 0) > 1 ? 'rose' : 'neutral'}
                   label="Edge Error Rate"
                   value={`${analytics?.summary.errorRatePercent ?? 0}%`}
                 />
                 <MetricCard
-                  variant="violet"
+                  variant="neutral"
                   label="CPU P99"
                   value={`${analytics?.summary.cpuTimeP99Us ?? 0} us`}
                 />
                 <MetricCard
-                  variant="indigo"
+                  variant="neutral"
                   label="Proxy Gateway Req"
                   value={analytics?.proxyTelemetry.totalRequests ?? 0}
                 />
                 <MetricCard
-                  variant="teal"
+                  variant="neutral"
                   label="Proxy Avg Latency"
                   value={`${analytics?.proxyTelemetry.avgLatencyMs ?? 0} ms`}
                 />
@@ -601,7 +601,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                   title="Edge Request & Error Trend"
                   subtitle={`Hourly Cloudflare GraphQL telemetry (${analyticsHours}h window)`}
                   icon={Activity}
-                  variant="orange"
+                  variant="neutral"
                   loading={obsBusy && !analytics}
                   empty={!analytics || analytics.buckets.length === 0}
                   emptyTitle="No hourly GraphQL buckets returned"
@@ -630,7 +630,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                   title="CPU P99 Latency by Bucket"
                   subtitle="Microseconds (P50 baseline vs P99 tail)"
                   icon={Gauge}
-                  variant="violet"
+                  variant="neutral"
                   loading={obsBusy && !analytics}
                   empty={!analytics || analytics.buckets.length === 0}
                   emptyTitle="No CPU execution metrics yet"
@@ -654,10 +654,10 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
               </div>
 
               {analytics && analytics.buckets.length > 0 && (
-                <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+                <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                         <th className="py-2.5 px-3 font-medium">Hour</th>
                         <th className="py-2.5 px-3 font-medium">Script</th>
                         <th className="py-2.5 px-3 font-medium text-right">Requests</th>
@@ -665,13 +665,13 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                         <th className="py-2.5 px-3 font-medium text-right">CPU P50 / P99 (us)</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {analytics.buckets.slice(0, 24).map((b, i) => (
-                        <tr key={i} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                          <td className="py-2 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                        <tr key={i} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                          <td className="py-2 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                             {formatDateTime(b.datetimeHour)}
                           </td>
-                          <td className="py-2 px-3 font-mono text-stone-900 dark:text-white">{b.scriptName}</td>
+                          <td className="py-2 px-3 font-mono text-zinc-950 dark:text-zinc-50">{b.scriptName}</td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums">{b.requests}</td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums">{b.errors}</td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums">
@@ -684,14 +684,14 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                 </div>
               )}
 
-              <div className="pt-5 border-t border-stone-200 dark:border-[#35241a] space-y-4">
+              <div className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-semibold text-stone-900 dark:text-white flex items-center gap-2">
+                    <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
                       <Terminal className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
                       <span>Cloudflare Workers Live Tail Sessions</span>
                     </h3>
-                    <p className="text-stone-500 dark:text-stone-400 mt-0.5">
+                    <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
                       Provision ephemeral WebSocket tail URLs directly on target Cloudflare accounts or stream via Wrangler.
                     </p>
                   </div>
@@ -722,24 +722,24 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                     description="Start a live tail session above to obtain a WebSocket stream URL for console.log and exception inspection."
                   />
                 ) : (
-                  <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+                  <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                        <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                           <th className="py-2.5 px-3 font-medium">Script · Account</th>
                           <th className="py-2.5 px-3 font-medium">WebSocket Tail URL</th>
                           <th className="py-2.5 px-3 font-medium">Status / Expiry</th>
                           <th className="py-2.5 px-3 font-medium text-right">Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                         {tailSessions.map((ts) => (
-                          <tr key={ts.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
+                          <tr key={ts.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                             <td className="py-2.5 px-3">
-                              <span className="font-mono font-medium text-stone-900 dark:text-white">{ts.script_name}</span> ·{' '}
+                              <span className="font-mono font-medium text-zinc-950 dark:text-zinc-50">{ts.script_name}</span> ·{' '}
                               {ts.account_name}
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate max-w-xs">{ts.tail_url}</span>
                                 <button
@@ -757,7 +757,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                             </td>
                             <td className="py-2.5 px-3">
                               <StatusIndicator status={ts.status} />
-                              <div className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
+                              <div className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 mt-0.5">
                                 expires {formatDateTime(ts.expires_at)}
                               </div>
                             </td>
@@ -797,7 +797,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
               {isAdmin && (
                 <Card variant="compact" padding="md">
                   <form onSubmit={handleCreateWebhook} className="space-y-4">
-                    <div className="font-semibold text-sm text-stone-900 dark:text-white flex items-center gap-2">
+                    <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
                       <Bell className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
                       <span>Add Alert Webhook (Slack, Discord, or HMAC-Signed JSON)</span>
                     </div>
@@ -854,7 +854,7 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                           return (
                             <label
                               key={ev}
-                              className="inline-flex items-center gap-1.5 cursor-pointer font-mono text-stone-700 dark:text-stone-300"
+                              className="inline-flex items-center gap-1.5 cursor-pointer font-mono text-zinc-700 dark:text-zinc-300"
                             >
                               <input
                                 type="checkbox"
@@ -889,10 +889,10 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                   description="Register a Slack, Discord, or signed JSON webhook endpoint above to receive failure and rollback notifications."
                 />
               ) : (
-                <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+                <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                         <th className="py-2.5 px-3 font-medium">Channel</th>
                         <th className="py-2.5 px-3 font-medium">Events</th>
                         <th className="py-2.5 px-3 font-medium">Last Delivery</th>
@@ -900,21 +900,21 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
                         <th className="py-2.5 px-3 font-medium text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                       {webhooks.map((w) => (
-                        <tr key={w.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
+                        <tr key={w.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                           <td className="py-2.5 px-3">
-                            <div className="font-medium text-stone-900 dark:text-white">
-                              {w.name} · <span className="font-mono text-stone-500 dark:text-stone-400">{w.provider}</span>
+                            <div className="font-medium text-zinc-950 dark:text-zinc-50">
+                              {w.name} · <span className="font-mono text-zinc-500 dark:text-zinc-400">{w.provider}</span>
                             </div>
-                            <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate max-w-xs">
+                            <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-xs">
                               {w.target_url}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                             {w.events.join(', ')}
                           </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-[11px] text-stone-500 dark:text-stone-400">
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
                             {w.last_triggered_at
                               ? `${formatDateTime(w.last_triggered_at)} (HTTP ${w.last_status_code ?? '—'})`
                               : 'Never'}
@@ -952,26 +952,26 @@ export function MonitoringView({ metrics, accounts = [], userRole = 'developer',
               )}
 
               {alertDeliveries.length > 0 && (
-                <div className="pt-4 border-t border-stone-200 dark:border-[#35241a] space-y-2.5">
-                  <div className="font-semibold text-sm text-stone-900 dark:text-white">Recent Alert Deliveries</div>
-                  <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                  <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50">Recent Alert Deliveries</div>
+                  <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                        <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                           <th className="py-2 px-3 font-medium">Timestamp</th>
                           <th className="py-2 px-3 font-medium">Webhook</th>
                           <th className="py-2 px-3 font-medium">Event · Title</th>
                           <th className="py-2 px-3 font-medium">Result</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                         {alertDeliveries.map((ad) => (
-                          <tr key={ad.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                            <td className="py-2 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                          <tr key={ad.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                            <td className="py-2 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                               {formatDateTime(ad.created_at)}
                             </td>
                             <td className="py-2 px-3">
-                              {ad.webhook_name} · <span className="font-mono text-stone-500 dark:text-stone-400">{ad.provider}</span>
+                              {ad.webhook_name} · <span className="font-mono text-zinc-500 dark:text-zinc-400">{ad.provider}</span>
                             </td>
                             <td className="py-2 px-3">
                               <span className="font-mono">{ad.event_type}</span> · {ad.title}

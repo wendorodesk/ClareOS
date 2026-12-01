@@ -27,7 +27,7 @@ export function Tabs<T extends string>({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-stone-100/85 dark:bg-[#140d09] border border-stone-200/85 dark:border-[#35241a] max-w-full overflow-x-auto"
+        className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 max-w-full overflow-x-auto"
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -39,15 +39,17 @@ export function Tabs<T extends string>({
               role="tab"
               aria-selected={selected}
               onClick={() => onChange(tab.id)}
-              className={`min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
+              className={`min-h-[30px] inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 selected
-                  ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow'
-                  : 'text-stone-700 dark:text-stone-300 hover:text-orange-700 dark:hover:text-orange-300'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs ring-1 ring-zinc-200/80 dark:ring-zinc-700/80'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
               {Icon && (
                 <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-white' : ''}`}
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    selected ? 'text-orange-600 dark:text-orange-400' : 'text-zinc-400 dark:text-zinc-500'
+                  }`}
                   aria-hidden="true"
                 />
               )}
@@ -55,7 +57,7 @@ export function Tabs<T extends string>({
               {tab.badge !== undefined && (
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
-                    selected ? 'text-orange-100' : 'text-stone-500 dark:text-stone-400'
+                    selected ? 'text-zinc-500 dark:text-zinc-300' : 'text-zinc-400 dark:text-zinc-500'
                   }`}
                 >
                   {tab.badge}
@@ -72,7 +74,7 @@ export function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex items-center gap-1 border-b border-stone-200/85 dark:border-[#35241a] overflow-x-auto"
+      className="flex items-center gap-1 border-b border-zinc-200/85 dark:border-zinc-800 overflow-x-auto"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -84,15 +86,17 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 rounded-t-lg ${
+            className={`inline-flex items-center gap-2 px-3 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0 ${
               selected
-                ? 'border-orange-600 dark:border-orange-400 text-orange-700 dark:text-orange-300 bg-orange-50/75 dark:bg-orange-500/12'
-                : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-orange-700 dark:hover:text-orange-200 hover:border-orange-300 dark:hover:border-orange-500/40'
+                ? 'border-orange-600 dark:border-orange-400 text-zinc-950 dark:text-zinc-50'
+                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
           >
             {Icon && (
               <Icon
-                className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-orange-600 dark:text-orange-400' : ''}`}
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  selected ? 'text-orange-600 dark:text-orange-400' : 'text-zinc-400 dark:text-zinc-500'
+                }`}
                 aria-hidden="true"
               />
             )}
@@ -100,10 +104,10 @@ export function Tabs<T extends string>({
             {tab.badge !== undefined && (
               <span
                 className={`font-mono tabular-nums text-[11px] ${
-                  selected ? 'text-orange-700 dark:text-orange-300' : 'text-stone-400 dark:text-stone-500'
+                  selected ? 'text-zinc-600 dark:text-zinc-300' : 'text-zinc-400 dark:text-zinc-500'
                 }`}
               >
-                ({tab.badge})
+                {tab.badge}
               </span>
             )}
           </button>

@@ -175,31 +175,31 @@ export function ProxyDetailsPanel({
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            <Card variant="orange" padding="sm">
-              <div className="text-[11px] text-stone-600 dark:text-stone-300">Primary Account &amp; Zone</div>
-              <div className="font-semibold text-stone-900 dark:text-white mt-1 truncate">
+            <Card variant="compact" padding="sm">
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Primary Account &amp; Zone</div>
+              <div className="font-semibold text-zinc-950 dark:text-zinc-50 mt-1 truncate">
                 {selectedMapping.primary_account_name} · {selectedMapping.primary_zone_name}
               </div>
             </Card>
-            <Card variant="indigo" padding="sm">
-              <div className="text-[11px] text-stone-600 dark:text-stone-300">Secondary Account &amp; Worker</div>
-              <div className="font-semibold text-stone-900 dark:text-white mt-1 truncate">
+            <Card variant="compact" padding="sm">
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Secondary Account &amp; Worker</div>
+              <div className="font-semibold text-zinc-950 dark:text-zinc-50 mt-1 truncate">
                 {selectedMapping.secondary_account_name} ·{' '}
                 <span className="font-mono">{selectedMapping.secondary_worker_script_name}</span>
               </div>
             </Card>
-            <Card variant="teal" padding="sm">
-              <div className="text-[11px] text-stone-600 dark:text-stone-300">Mapping Requests</div>
-              <div className="font-mono tabular-nums font-semibold text-stone-900 dark:text-white mt-1">
+            <Card variant="compact" padding="sm">
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Mapping Requests</div>
+              <div className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-zinc-50 mt-1">
                 {detailMetrics?.totalRequests ?? 0}{' '}
-                <span className="text-[11px] font-normal text-stone-500 dark:text-stone-400">
+                <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
                   ({detailMetrics?.successfulRequests ?? 0} ok / {detailMetrics?.failedRequests ?? 0} err)
                 </span>
               </div>
             </Card>
             <Card variant="compact" padding="sm">
-              <div className="text-[11px] text-stone-500 dark:text-stone-400">Avg Latency / Last Check</div>
-              <div className="font-mono tabular-nums font-semibold text-stone-900 dark:text-white mt-1">
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Avg Latency / Last Check</div>
+              <div className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-zinc-50 mt-1">
                 {detailMetrics?.avgLatencyMs ?? 0}ms ·{' '}
                 {selectedMapping.last_health_check_at
                   ? formatRelativeTime(selectedMapping.last_health_check_at)
@@ -210,13 +210,13 @@ export function ProxyDetailsPanel({
 
           <Card variant="compact" padding="sm" className="flex flex-wrap items-center gap-2 text-xs font-mono">
             <span>Client</span>
-            <ArrowRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            <ArrowRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <span className="text-orange-600 dark:text-orange-400">{selectedMapping.public_hostname}</span>
-            <ArrowRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            <ArrowRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <span>
               {selectedMapping.proxy_worker_script_name} ({selectedMapping.primary_account_name})
             </span>
-            <ArrowRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            <ArrowRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <span className="text-emerald-700 dark:text-emerald-400 break-all">
               {selectedMapping.upstream_worker_url}
             </span>
@@ -279,6 +279,12 @@ export function ProxyDetailsPanel({
                     }}
                     className="font-mono"
                   >
+                    {editSecondaryScriptName &&
+                      !editSecondaryWorkers.some((w) => w.scriptName === editSecondaryScriptName) && (
+                        <option key={editSecondaryScriptName} value={editSecondaryScriptName}>
+                          {editSecondaryScriptName}
+                        </option>
+                      )}
                     {editSecondaryWorkers.map((w) => (
                       <option key={w.scriptName} value={w.scriptName}>
                         {w.scriptName}
@@ -346,8 +352,8 @@ export function ProxyDetailsPanel({
               />
             </div>
 
-            <div className="pt-3 border-t border-stone-200 dark:border-[#35241a] space-y-3 text-xs">
-              <div className="font-semibold text-stone-800 dark:text-stone-200">Edge Gateway Policy</div>
+            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3 text-xs">
+              <div className="font-semibold text-zinc-800 dark:text-zinc-200">Edge Gateway Policy</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField id={`${baseId}-ed-rl`} label="Rate Limit (req/min)">
                   <Input
@@ -431,7 +437,7 @@ export function ProxyDetailsPanel({
                         type="button"
                         onClick={onToggleShowEditGwApiKey}
                         aria-label={showEditGwApiKey ? 'Hide API key' : 'Show API key'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                       >
                         {showEditGwApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -468,7 +474,7 @@ export function ProxyDetailsPanel({
                         type="button"
                         onClick={onToggleShowEditGwJwtSecret}
                         aria-label={showEditGwJwtSecret ? 'Hide JWT secret' : 'Show JWT secret'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                       >
                         {showEditGwJwtSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -503,9 +509,9 @@ export function ProxyDetailsPanel({
           }
         >
           <div className="space-y-4">
-            <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
               Executes a simulated request through the Primary Proxy Router to{' '}
-              <code className="font-mono break-all text-stone-700 dark:text-stone-300">
+              <code className="font-mono break-all text-zinc-700 dark:text-zinc-300">
                 {selectedMapping.upstream_worker_url}
                 {selectedMapping.health_check_path}
               </code>{' '}
@@ -523,21 +529,21 @@ export function ProxyDetailsPanel({
                   <span>Latency: {testResult.latencyMs}ms</span>
                 </div>
                 {testResult.correlationId && (
-                  <div className="text-[11px] text-stone-600 dark:text-stone-400">
+                  <div className="text-[11px] text-zinc-600 dark:text-zinc-400">
                     Correlation ID: {testResult.correlationId}
                   </div>
                 )}
                 {testResult.error && <div className="text-red-700 dark:text-red-300">{testResult.error}</div>}
                 {testResult.bodyPreview && (
-                  <pre className="p-2.5 rounded-lg bg-white dark:bg-[#140d09] border border-stone-200 dark:border-[#35241a] overflow-x-auto text-[11px] max-h-40">
+                  <pre className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 overflow-x-auto text-[11px] max-h-40">
                     {testResult.bodyPreview}
                   </pre>
                 )}
               </Card>
             )}
 
-            <div className="pt-3 border-t border-stone-200 dark:border-[#35241a] text-xs text-stone-500 dark:text-stone-400 space-y-1.5 leading-relaxed">
-              <div className="font-medium text-stone-700 dark:text-stone-300">DNS Checklist (Account A)</div>
+            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400 space-y-1.5 leading-relaxed">
+              <div className="font-medium text-zinc-700 dark:text-zinc-300">DNS Checklist (Account A)</div>
               <div>
                 Ensure a proxied DNS record (CNAME or A/AAAA placeholder like{' '}
                 <code className="font-mono">192.0.2.1</code>) exists for{' '}
@@ -564,7 +570,7 @@ export function ProxyDetailsPanel({
           title={`Operation History (${detailOperations.length})`}
           icon={Activity}
           noPadding
-          actions={loadingDetails ? <span className="text-[11px] text-stone-400">Refreshing...</span> : undefined}
+          actions={loadingDetails ? <span className="text-[11px] text-zinc-400">Refreshing...</span> : undefined}
         >
           {detailOperations.length === 0 ? (
             <EmptyState
@@ -573,25 +579,25 @@ export function ProxyDetailsPanel({
               description="Provisioning and sync actions for this mapping appear here."
             />
           ) : (
-            <div className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {detailOperations.map((op) => (
                 <div key={op.id} className="p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium capitalize text-stone-900 dark:text-white">
+                    <span className="font-medium capitalize text-zinc-950 dark:text-zinc-50">
                       {op.action} operation
                     </span>
                     <div className="flex items-center gap-2">
                       <StatusIndicator status={op.operation_status} />
-                      <span className="font-mono tabular-nums text-stone-400">
+                      <span className="font-mono tabular-nums text-zinc-400">
                         {formatRelativeTime(op.started_at)}
                       </span>
                     </div>
                   </div>
                   {op.error_message && <div className="text-red-600 dark:text-red-400">{op.error_message}</div>}
                   {op.steps.length > 0 && (
-                    <div className="space-y-1 pl-3 border-l border-stone-200 dark:border-[#35241a]">
+                    <div className="space-y-1 pl-3 border-l border-zinc-200 dark:border-zinc-800">
                       {op.steps.map((st, idx) => (
-                        <div key={idx} className="text-[11px] text-stone-600 dark:text-stone-300">
+                        <div key={idx} className="text-[11px] text-zinc-600 dark:text-zinc-300">
                           <span className="font-mono font-medium mr-1.5">{st.step}:</span>
                           <span>{st.message}</span>
                         </div>
@@ -615,24 +621,24 @@ export function ProxyDetailsPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Checked</th>
                     <th className="py-2.5 px-4 font-medium">Status</th>
                     <th className="py-2.5 px-4 font-medium">HTTP</th>
                     <th className="py-2.5 px-4 font-medium text-right">Latency</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {detailHealthChecks.map((hc) => (
-                    <tr key={hc.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <tr key={hc.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                         {formatRelativeTime(hc.checked_at)}
                       </td>
                       <td className="py-2.5 px-4">
                         <StatusIndicator status={hc.health_status} />
                       </td>
                       <td className="py-2.5 px-4 font-mono tabular-nums">{hc.http_status ?? '—'}</td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {hc.latency_ms}ms
                       </td>
                     </tr>

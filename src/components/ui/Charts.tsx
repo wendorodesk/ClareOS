@@ -52,17 +52,17 @@ export function ChartCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
+            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
             aria-hidden="true"
           >
-            <Icon className="w-4 h-4" />
+            <Icon className="w-3.5 h-3.5" />
           </span>
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-white leading-snug truncate">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-snug truncate">
               {title}
             </h3>
             {subtitle && (
-              <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">{subtitle}</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">{subtitle}</p>
             )}
           </div>
         </div>
@@ -151,7 +151,7 @@ export function DonutChart({
             fill="none"
             stroke="currentColor"
             strokeWidth={strokeWidth}
-            className="text-stone-100 dark:text-[#2a1c13]"
+            className="text-zinc-100 dark:text-zinc-800"
           />
           {total > 0 &&
             activeSegments.map((seg, idx) => {
@@ -182,10 +182,10 @@ export function DonutChart({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-          <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate max-w-full">
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate max-w-full">
             {activeSegment ? activeSegment.label : centerLabel}
           </span>
-          <span className="text-xl font-bold font-mono tabular-nums text-stone-900 dark:text-white leading-tight">
+          <span className="text-xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 leading-tight">
             {activeSegment ? activeSegment.value : centerValue ?? total}
           </span>
         </div>
@@ -213,9 +213,9 @@ export function DonutChart({
               }
               className={`w-full text-left flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                 highlighted
-                  ? 'bg-orange-50/90 dark:bg-orange-500/15 ring-1 ring-orange-200 dark:ring-orange-500/35'
+                  ? 'bg-zinc-100 dark:bg-zinc-800/90 ring-1 ring-zinc-300 dark:ring-zinc-700'
                   : canHighlight
-                    ? 'hover:bg-stone-50/90 dark:hover:bg-[#241811]/70'
+                    ? 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                     : 'opacity-75 cursor-default'
               }`}
             >
@@ -225,13 +225,13 @@ export function DonutChart({
                   style={{ backgroundColor: seg.color }}
                   aria-hidden="true"
                 />
-                <span className="text-stone-700 dark:text-stone-200 font-medium truncate">
+                <span className="text-zinc-700 dark:text-zinc-200 font-medium truncate">
                   {seg.label}
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
-                <span className="font-semibold text-stone-900 dark:text-white">{seg.value}</span>
-                <span className="text-[11px] text-stone-500 dark:text-stone-400 w-9 text-right">
+                <span className="font-semibold text-zinc-950 dark:text-zinc-50">{seg.value}</span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 w-9 text-right">
                   {pct}%
                 </span>
               </div>
@@ -304,7 +304,7 @@ export function HorizontalBarChart({
   return (
     <div className="space-y-3">
       {secondaryLabel && (
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-stone-500 dark:text-stone-400">
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-500 dark:text-zinc-400">
           <span className="inline-flex items-center gap-1.5">
             <span
               className="w-2.5 h-2.5 rounded-sm"
@@ -336,17 +336,17 @@ export function HorizontalBarChart({
           return (
             <li key={item.label} className="space-y-1 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-stone-700 dark:text-stone-200 truncate" title={item.label}>
+                <span className="font-medium text-zinc-700 dark:text-zinc-200 truncate" title={item.label}>
                   {item.label}
                 </span>
-                <span className="font-mono tabular-nums text-[11px] text-stone-600 dark:text-stone-300 shrink-0">
+                <span className="font-mono tabular-nums text-[11px] text-zinc-600 dark:text-zinc-300 shrink-0">
                   {total}
                   {unit ? ` ${unit}` : ''}
                   {item.meta ? ` · ${item.meta}` : ''}
                 </span>
               </div>
               <div
-                className="h-2.5 w-full rounded-md bg-stone-100 dark:bg-[#2a1c13] overflow-hidden flex"
+                className="h-2 w-full rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex"
                 role="img"
                 aria-label={`${item.label}: ${total}${unit ? ` ${unit}` : ''}${secondarySummary ? ` (${secondarySummary})` : ''}`}
               >
@@ -368,7 +368,7 @@ export function HorizontalBarChart({
                 )}
               </div>
               {secondarySummary && (
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                   <span>
                     {primaryLabel}: {item.value}
                     {unit ? ` ${unit}` : ''}
@@ -521,7 +521,7 @@ export function AreaTrendChart({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex flex-wrap items-center gap-4 text-stone-500 dark:text-stone-400">
+        <div className="flex flex-wrap items-center gap-4 text-zinc-500 dark:text-zinc-400">
           <span className="inline-flex items-center gap-1.5">
             <span
               className="w-2.5 h-2.5 rounded-sm"
@@ -542,7 +542,7 @@ export function AreaTrendChart({
           )}
         </div>
 
-        <div className="font-mono tabular-nums text-stone-600 dark:text-stone-300 min-h-[18px]" aria-live="polite">
+        <div className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300 min-h-[18px]" aria-live="polite">
           {activePoint ? (
             <span>
               {activePoint.label} · <strong>{activePoint.primary}</strong>
@@ -552,7 +552,7 @@ export function AreaTrendChart({
                 : ''}
             </span>
           ) : (
-            <span className="text-stone-500 dark:text-stone-400">
+            <span className="text-zinc-500 dark:text-zinc-400">
               Latest: {latestPoint ? `${latestPoint.primary}${unit ? ` ${unit}` : ''}` : '—'} · Peak:{' '}
               {maxPrimary}
               {unit ? ` ${unit}` : ''}
@@ -581,8 +581,8 @@ export function AreaTrendChart({
           </desc>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={primaryColor} stopOpacity="0.34" />
-              <stop offset="100%" stopColor={primaryColor} stopOpacity="0.02" />
+              <stop offset="0%" stopColor={primaryColor} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={primaryColor} stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
@@ -597,7 +597,7 @@ export function AreaTrendChart({
                 y2={y}
                 stroke="currentColor"
                 strokeDasharray="3 4"
-                className="text-stone-200 dark:text-[#35241a]"
+                className="text-zinc-200 dark:text-zinc-800"
               />
             );
           })}
@@ -650,7 +650,7 @@ export function AreaTrendChart({
                   fill={primaryColor}
                   stroke="currentColor"
                   strokeWidth={active ? 1.5 : 0}
-                  className="text-white dark:text-[#16100c]"
+                  className="text-white dark:text-zinc-900"
                 />
               </g>
             );
@@ -658,7 +658,7 @@ export function AreaTrendChart({
         </svg>
 
         {points.length > 1 && (
-          <div className="flex items-center justify-between text-[10px] font-mono text-stone-400 dark:text-stone-500 pt-1">
+          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 dark:text-zinc-500 pt-1">
             <span>{points[0].label}</span>
             {points.length > 2 && <span>{points[Math.floor(points.length / 2)].label}</span>}
             <span>{points[points.length - 1].label}</span>

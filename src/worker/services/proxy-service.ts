@@ -1080,8 +1080,13 @@ export async function syncPrimaryProxyWorkerDeployment(
     const msg = err instanceof Error ? err.message.toLowerCase() : '';
     const isAlreadyMigratedError =
       err instanceof CloudflareApiException &&
-      err.status === 400 &&
-      (msg.includes('migration') || msg.includes('already') || msg.includes('new_tag'));
+      (err.status === 400 || err.status === 409 || err.status === 412) &&
+      (msg.includes('migration') ||
+        msg.includes('precondition') ||
+        msg.includes('already') ||
+        msg.includes('new_tag') ||
+        msg.includes('tag') ||
+        msg.includes('actor'));
     if (!isAlreadyMigratedError) {
       throw err;
     }
@@ -1891,13 +1896,58 @@ export async function updateProxyMapping(
   } catch (syncErr) {
     let cleanupWarning = '';
     try {
-      await invalidateProxyHostnameCache(env, [nextHostname], {
+      await env.DB.prepare(
+        `UPDATE worker_proxy_mappings SET
+          public_hostname = ?,
+          secondary_cloudflare_account_id = ?,
+          secondary_worker_script_name = ?,
+          status = ?,
+          operation_status = ?,
+          upstream_worker_url = ?,
+          health_check_path = ?,
+          header_policy_json = ?,
+          gateway_policy_json = ?,
+          jwt_secret_encrypted = ?,
+          jwt_secret_iv = ?,
+          jwt_prev_secret_encrypted = ?,
+          jwt_prev_secret_iv = ?,
+          updated_at = ?
+         WHERE id = ? AND organization_id = ?`
+      )
+        .bind(
+          existing.public_hostname,
+          existing.secondary_cloudflare_account_id,
+          existing.secondary_worker_script_name,
+          existing.status,
+          existing.operation_status || (existing.status === 'active' ? 'Active' : 'Disabled'),
+          existing.upstream_worker_url,
+          existing.health_check_path,
+          existing.header_policy_json,
+          existing.gateway_policy_json ?? null,
+          existing.jwt_secret_encrypted ?? null,
+          existing.jwt_secret_iv ?? null,
+          existing.jwt_prev_secret_encrypted ?? null,
+          existing.jwt_prev_secret_iv ?? null,
+          existing.updated_at,
+          mappingId,
+          organizationId
+        )
+        .run();
+
+      if (nextHostname !== existing.public_hostname) {
+        await invalidateProxyHostnameCache(env, [nextHostname], {
+          mappingId,
+          organizationId,
+          deleted: true,
+        });
+      }
+      await invalidateProxyHostnameCache(env, [existing.public_hostname], {
         mappingId,
         organizationId,
-        status: nextStatus === 'active' ? 'disabled' : nextStatus,
+        status: existing.status,
       });
     } catch (invErr) {
-      cleanupWarning = ` (Cache invalidation warning: ${redactSecrets(invErr instanceof Error ? invErr.message : 'failed')})`;
+      cleanupWarning = ` (Rollback warning: ${redactSecrets(invErr instanceof Error ? invErr.message : 'failed')})`;
     }
     const baseMsg = redactSecrets(syncErr instanceof Error ? syncErr.message : 'Failed to sync proxy deployment');
     throw new Error(`${baseMsg}${cleanupWarning}`);
@@ -2120,9 +2170,14 @@ export async function testProxyMapping(
       DB: env.DB,
       APP_KV: env.APP_KV,
       PROXY_KV: env.PROXY_KV,
+      RATE_LIMITER_DO: env.RATE_LIMITER_DO,
+      RATE_LIMIT_STRICT: env.RATE_LIMIT_STRICT,
+      PROXY_STRICT_RATE_LIMIT: env.PROXY_STRICT_RATE_LIMIT,
+      ENVIRONMENT: env.ENVIRONMENT,
       ENCRYPTION_KEY: resolvedEncKey,
       ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY_PREVIOUS,
       fetchImpl: env.fetchImpl,
+      dnsLookup: env.dnsLookup,
     });
     const latencyMs = Date.now() - startedAt;
     const bodyPreview = await res.clone().text().catch(() => '');
@@ -2130,13 +2185,30 @@ export async function testProxyMapping(
     const healthStatus = existing.status === 'disabled' ? 'disabled' : healthy ? 'healthy' : 'unhealthy';
     const now = new Date().toISOString();
 
+    let parsedErrorDetail = '';
+    if (!healthy && bodyPreview) {
+      try {
+        const parsed = JSON.parse(bodyPreview) as { message?: string; error?: string };
+        parsedErrorDetail = parsed.message || parsed.error || '';
+      } catch {
+        // Non-JSON upstream error body
+      }
+    }
+    const safeError = healthy
+      ? null
+      : redactSecrets(
+          parsedErrorDetail
+            ? `Proxy test returned HTTP ${res.status}: ${parsedErrorDetail}`
+            : `Proxy test returned HTTP ${res.status}`
+        );
+
     await recordHealthCheckHistory(env, {
       organizationId,
       mappingId,
       healthStatus,
       httpStatus: res.status,
       latencyMs,
-      errorMessage: healthy ? null : `Proxy test returned HTTP ${res.status}`,
+      errorMessage: safeError,
     });
 
     await env.DB.prepare(
@@ -2152,7 +2224,7 @@ export async function testProxyMapping(
         healthy ? 'healthy' : 'unhealthy',
         now,
         latencyMs,
-        healthy ? null : `Proxy test returned HTTP ${res.status}`,
+        safeError,
         now,
         mappingId
       )
@@ -2162,6 +2234,7 @@ export async function testProxyMapping(
       healthy,
       status: res.status,
       latencyMs,
+      error: safeError,
       correlationId: res.headers.get('X-Correlation-ID'),
       bodyPreview: redactSecrets(bodyPreview.slice(0, 500)),
     };
@@ -2263,18 +2336,33 @@ export async function deleteProxyMapping(
     .first<CloudflareAccountRow>();
 
   if (primaryAccount && primaryAccount.status === 'connected') {
-    await syncPrimaryProxyWorkerDeployment(
-      env,
-      organizationId,
-      primaryAccount,
-      existing.proxy_worker_script_name,
-      { excludeMappingIds: [mappingId] }
-    );
+    try {
+      await syncPrimaryProxyWorkerDeployment(
+        env,
+        organizationId,
+        primaryAccount,
+        existing.proxy_worker_script_name,
+        { excludeMappingIds: [mappingId] }
+      );
+    } catch (syncErr) {
+      await invalidateProxyHostnameCache(env, [existing.public_hostname], {
+        mappingId,
+        organizationId,
+        status: existing.status,
+      }).catch(() => undefined);
+      throw syncErr;
+    }
 
     if (options?.deleteCloudflareRouteIfUnused && remainingOnRoute === 0 && existing.route_id) {
       const token = await resolveAccountToken(env, primaryAccount);
       const cf = new CloudflareApiClient({ fetchFn: env.fetchImpl });
-      await cf.deleteWorkerRoute(token, existing.primary_zone_id, existing.route_id);
+      try {
+        await cf.deleteWorkerRoute(token, existing.primary_zone_id, existing.route_id);
+      } catch (routeErr) {
+        if (!(routeErr instanceof CloudflareApiException && routeErr.status === 404)) {
+          throw routeErr;
+        }
+      }
       await env.DB.prepare(
         `DELETE FROM worker_proxy_routes WHERE organization_id = ? AND zone_id = ? AND cf_route_id = ?`
       )

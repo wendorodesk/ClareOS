@@ -85,7 +85,7 @@ export function CodeEditor({
         fontSize: '13px',
         lineHeight: '1.6',
         fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-        backgroundColor: isDark ? '#0e0906' : '#ffffff',
+        backgroundColor: isDark ? '#09090b' : '#ffffff',
       },
       '.cm-scroller': {
         overflow: 'auto',
@@ -93,9 +93,9 @@ export function CodeEditor({
         maxHeight: '560px',
       },
       '.cm-gutters': {
-        backgroundColor: isDark ? '#16100c' : '#faf7f5',
-        borderRight: isDark ? '1px solid #35241a' : '1px solid #e7e5e4',
-        color: isDark ? '#78716c' : '#a8a29e',
+        backgroundColor: isDark ? '#111113' : '#fafafa',
+        borderRight: isDark ? '1px solid #27272a' : '1px solid #e4e4e7',
+        color: isDark ? '#71717a' : '#a1a1aa',
       },
       '.cm-content': {
         padding: '12px 0',
@@ -171,13 +171,13 @@ export function CodeEditor({
               fontSize: '13px',
               lineHeight: '1.6',
               fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-              backgroundColor: nowDark ? '#0e0906' : '#ffffff',
+              backgroundColor: nowDark ? '#09090b' : '#ffffff',
             },
             '.cm-scroller': { overflow: 'auto', minHeight, maxHeight: '560px' },
             '.cm-gutters': {
-              backgroundColor: nowDark ? '#16100c' : '#faf7f5',
-              borderRight: nowDark ? '1px solid #35241a' : '1px solid #e7e5e4',
-              color: nowDark ? '#78716c' : '#a8a29e',
+              backgroundColor: nowDark ? '#111113' : '#fafafa',
+              borderRight: nowDark ? '1px solid #27272a' : '1px solid #e4e4e7',
+              color: nowDark ? '#71717a' : '#a1a1aa',
             },
             '.cm-content': { padding: '12px 0' },
           }),
@@ -221,7 +221,7 @@ export function CodeEditor({
   return (
     <div
       ref={containerRef}
-      className="w-full overflow-hidden rounded-b-md border-t border-stone-200 dark:border-[#35241a]"
+      className="w-full overflow-hidden rounded-b-xl border-t border-zinc-200 dark:border-zinc-800"
     />
   );
 }

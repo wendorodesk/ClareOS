@@ -115,8 +115,8 @@ export function OrganizationsView({ currentUser, onSwitchedOrganization, onOpenD
 
       <Card variant="neutral" padding="md">
         <form onSubmit={handleCreate} className="space-y-4 text-xs">
-          <div className="font-semibold text-sm text-stone-900 dark:text-white flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center">
+          <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50 flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-orange-600 dark:text-orange-400 flex items-center justify-center">
               <Plus className="w-4 h-4" aria-hidden="true" />
             </span>
             <span>Create Organization Workspace</span>
@@ -161,7 +161,7 @@ export function OrganizationsView({ currentUser, onSwitchedOrganization, onOpenD
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/80 text-stone-500 dark:text-stone-400 font-medium">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 font-medium">
                   <th className="py-3 px-4">Organization</th>
                   <th className="py-3 px-4">Your Role</th>
                   <th className="py-3 px-4 text-right">Members</th>
@@ -169,17 +169,17 @@ export function OrganizationsView({ currentUser, onSwitchedOrganization, onOpenD
                   <th className="py-3 px-4 text-right">Context</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {orgs.map((org) => {
                   const active = org.organizationId === currentUser.organizationId;
                   return (
-                    <tr key={org.organizationId} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                    <tr key={org.organizationId} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2 font-semibold text-stone-900 dark:text-white">
+                        <div className="flex items-center gap-2 font-semibold text-zinc-950 dark:text-zinc-50">
                           <Building2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
                           <span>{org.organizationName}</span>
                         </div>
-                        <div className="font-mono text-[11px] text-stone-500 mt-0.5">{org.organizationSlug}</div>
+                        <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">{org.organizationSlug}</div>
                       </td>
                       <td className="py-3 px-4 font-mono whitespace-nowrap">{org.role}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">{org.memberCount ?? 1}</td>

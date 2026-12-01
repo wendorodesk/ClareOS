@@ -286,7 +286,7 @@ export function CloudflareOAuthPanel({
 
   if (loading && !status) {
     return (
-      <div className="py-6 text-xs text-stone-500 dark:text-stone-400">
+      <div className="py-6 text-xs text-zinc-500 dark:text-zinc-400">
         Loading Cloudflare OAuth 2.0 integration status...
       </div>
     );
@@ -301,17 +301,17 @@ export function CloudflareOAuthPanel({
     <div className="space-y-4 text-xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-orange-500/10 border border-orange-500/25 flex items-center justify-center shrink-0">
             <Cloud className="w-4.5 h-4.5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
           </div>
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-stone-900 dark:text-white">
+              <span className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 Cloudflare OAuth 2.0 (PKCE)
               </span>
               <StatusIndicator status={status?.configured ? 'Active' : 'Pending'} />
             </div>
-            <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
+            <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
               {status?.description ||
                 'Authorize ClareOS via Cloudflare OAuth 2.0 (Authorization Code + PKCE). Only accounts explicitly granted during consent will be connected.'}
             </p>
@@ -329,7 +329,7 @@ export function CloudflareOAuthPanel({
 
       {fallbackAuthUrl && (
         <Card variant="compact" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-stone-700 dark:text-stone-300">
+          <span className="text-zinc-700 dark:text-zinc-300">
             Open Cloudflare consent screen directly:
           </span>
           <Button
@@ -357,14 +357,14 @@ export function CloudflareOAuthPanel({
                       <StatusIndicator
                         status={conn.status === 'connected' && !isExpired ? 'Active' : isExpired ? 'Expired' : 'Error'}
                       />
-                      <span className="font-semibold text-stone-900 dark:text-white">
+                      <span className="font-semibold text-zinc-950 dark:text-zinc-50">
                         {conn.subjectEmail || conn.subjectName || 'Cloudflare OAuth Connection'}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-[#221710] border border-stone-200 dark:border-[#35241a] font-mono text-[10px] text-stone-600 dark:text-stone-300">
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-mono text-[10px] text-zinc-600 dark:text-zinc-300">
                         {conn.authMethod === 'pkce_confidential' ? 'PKCE + Secret' : 'PKCE S256 (none)'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500 dark:text-stone-400">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                       <span>Connected {formatRelativeTime(conn.connectedAt)}</span>
                       {conn.lastSyncedAt && <span>Synced {formatDateTime(conn.lastSyncedAt)}</span>}
                       {conn.tokenExpiresAt && <span>Expires {formatDateTime(conn.tokenExpiresAt)}</span>}
@@ -373,24 +373,24 @@ export function CloudflareOAuthPanel({
                 </div>
 
                 {conn.statusMessage && (
-                  <div className="text-[11px] text-stone-600 dark:text-stone-300">
+                  <div className="text-[11px] text-zinc-600 dark:text-zinc-300">
                     {conn.statusMessage}
                   </div>
                 )}
 
                 {/* Explicitly Authorized Cloudflare Accounts */}
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-stone-700 dark:text-stone-300">
+                  <div className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
                     Explicitly Authorized Cloudflare Accounts ({conn.authorizedAccounts.length})
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {conn.authorizedAccounts.map((acct) => (
                       <div
                         key={acct.id}
-                        className="p-2 rounded-lg bg-stone-50/80 dark:bg-[#140d09] border border-stone-200/80 dark:border-[#35241a] min-w-0"
+                        className="p-2 rounded-lg bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800 min-w-0"
                       >
-                        <div className="font-medium text-stone-900 dark:text-white truncate">{acct.name}</div>
-                        <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                        <div className="font-medium text-zinc-950 dark:text-zinc-50 truncate">{acct.name}</div>
+                        <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                           {acct.id}
                         </div>
                       </div>
@@ -400,7 +400,7 @@ export function CloudflareOAuthPanel({
 
                 {/* Granted Permissions / Scopes */}
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-stone-700 dark:text-stone-300">
+                  <div className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
                     Granted Scopes
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -453,7 +453,7 @@ export function CloudflareOAuthPanel({
                 )}
 
                 {canManage && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-200 dark:border-[#35241a]">
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                     <Button
                       type="button"
                       variant="outline"
@@ -507,10 +507,10 @@ export function CloudflareOAuthPanel({
       {status && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-medium text-stone-900 dark:text-white">
+            <span className="font-medium text-zinc-950 dark:text-zinc-50">
               Feature Permissions (Least Privilege)
             </span>
-            <span className="text-[11px] text-stone-500 dark:text-stone-400">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
               {requestedScopesPreview.length} scope(s) selected
             </span>
           </div>
@@ -524,7 +524,7 @@ export function CloudflareOAuthPanel({
                   className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
                     checked
                       ? 'border-orange-400/60 dark:border-orange-500/40 bg-orange-50/40 dark:bg-orange-500/5'
-                      : 'border-stone-200 dark:border-[#35241a] bg-white/60 dark:bg-[#140d09]'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900'
                   } ${feature.required || !canManage ? 'cursor-default' : 'cursor-pointer'}`}
                 >
                   <input
@@ -532,21 +532,21 @@ export function CloudflareOAuthPanel({
                     checked={checked}
                     disabled={feature.required || !canManage}
                     onChange={() => toggleFeature(feature.id, feature.required)}
-                    className="mt-0.5 shrink-0"
+                    className="mt-0.5 shrink-0 accent-orange-600"
                   />
                   <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-1.5 font-medium text-stone-900 dark:text-white">
+                    <div className="flex items-center gap-1.5 font-medium text-zinc-950 dark:text-zinc-50">
                       <span>{feature.label}</span>
                       {feature.required && (
-                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.2 rounded bg-stone-200/80 dark:bg-[#2a1d15] text-stone-600 dark:text-stone-300">
+                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.2 rounded bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                           Required
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
                       {feature.description}
                     </div>
-                    <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 break-all">
+                    <div className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 break-all">
                       {feature.scopes.join(', ')}
                     </div>
                   </div>
@@ -561,7 +561,7 @@ export function CloudflareOAuthPanel({
       {status && (
         <Card variant="compact" padding="sm" className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-stone-800 dark:text-stone-200">
+            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-800 dark:text-zinc-200">
               <Lock className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
               <span>
                 Authorization Code + PKCE (S256 ·{' '}
@@ -574,11 +574,11 @@ export function CloudflareOAuthPanel({
           </div>
 
           <div>
-            <div className="text-[11px] text-stone-500 dark:text-stone-400 mb-1">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
               Authorized Redirect URI (register in Cloudflare Dashboard)
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 p-2 rounded-lg bg-white dark:bg-[#140d09] border border-stone-200 dark:border-[#35241a] font-mono text-[11px] break-all">
+              <code className="flex-1 p-2 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] break-all">
                 {status.redirectUri}
               </code>
               <Button
@@ -607,7 +607,7 @@ export function CloudflareOAuthPanel({
 
       {/* Primary CTA */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="text-[11px] text-stone-500 dark:text-stone-400">
+        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
           Tokens are encrypted at rest (AES-256-GCM) and strictly isolated to your ClareOS user and workspace.
         </div>
         {canManage && (

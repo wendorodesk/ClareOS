@@ -596,16 +596,16 @@ export function ProjectsView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Desktop Project Selector List */}
         <Card padding="none" className="hidden lg:block lg:col-span-3 overflow-hidden">
-          <div className="px-4 py-3 border-b border-stone-200 dark:border-[#35241a] text-xs font-semibold text-stone-700 dark:text-stone-300 flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center justify-between bg-zinc-50/60 dark:bg-zinc-950/40">
             <span>Projects</span>
-            <span className="font-mono tabular-nums text-stone-400">{projects.length}</span>
+            <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">{projects.length}</span>
           </div>
           {projects.length === 0 ? (
-            <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+            <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
               No projects yet. Create a project to start editing Worker modules.
             </div>
           ) : (
-            <div className="divide-y divide-stone-100 dark:divide-[#2a1d15] max-h-[620px] overflow-y-auto">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 max-h-[620px] overflow-y-auto">
               {projects.map((p) => {
                 const active = selectedId === p.id;
                 return (
@@ -613,14 +613,14 @@ export function ProjectsView({
                     key={p.id}
                     type="button"
                     onClick={() => requestSelectProject(p.id)}
-                    className={`w-full text-left px-4 py-3 transition-colors ${
+                    className={`w-full text-left px-4 py-3 transition-colors border-l-2 ${
                       active
-                        ? 'bg-orange-50/90 dark:bg-orange-950/35 text-orange-800 dark:text-orange-200'
-                        : 'hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 text-stone-800 dark:text-stone-200'
+                        ? 'border-l-orange-600 bg-orange-50/60 dark:bg-orange-500/10 text-zinc-950 dark:text-zinc-50'
+                        : 'border-l-transparent hover:bg-zinc-50 dark:hover:bg-zinc-800/40 text-zinc-700 dark:text-zinc-300'
                     }`}
                   >
                     <div className="text-xs font-semibold truncate">{p.name}</div>
-                    <div className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                    <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                       {p.main_module} · <span className="tabular-nums">{p.file_count ?? 0}</span> file(s)
                     </div>
                   </button>
@@ -633,7 +633,7 @@ export function ProjectsView({
         {/* Project Workspace */}
         <div className="lg:col-span-9 min-w-0">
           {loadingDetail && !detail ? (
-            <Card padding="lg" className="p-12 text-center text-xs text-stone-500 dark:text-stone-400">
+            <Card padding="lg" className="p-12 text-center text-xs text-zinc-500 dark:text-zinc-400">
               Loading project workspace...
             </Card>
           ) : !detail ? (
@@ -654,12 +654,12 @@ export function ProjectsView({
             </Card>
           ) : (
             <Card padding="none" className="overflow-hidden">
-              <div className="px-5 py-4 border-b border-stone-200 dark:border-[#35241a] flex flex-wrap items-center justify-between gap-3">
+              <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-base font-semibold text-stone-900 dark:text-white truncate">
+                  <h2 className="text-base font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 truncate">
                     {detail.project.name}
                   </h2>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 font-mono truncate mt-0.5">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono truncate mt-0.5">
                     {detail.project.main_module} · compat {detail.project.compatibility_date}
                   </p>
                 </div>
@@ -693,7 +693,7 @@ export function ProjectsView({
               {validationResult && (
                 <div
                   role="status"
-                  className={`mx-5 mt-4 p-3.5 rounded-xl border text-xs ${
+                  className={`mx-5 mt-4 p-3.5 rounded-lg border text-xs ${
                     validationResult.valid
                       ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
                       : 'border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-red-800 dark:text-red-300'
@@ -719,7 +719,7 @@ export function ProjectsView({
               )}
 
               {/* Sub-navigation Tabs */}
-              <div className="px-5 py-2.5 border-b border-stone-200/80 dark:border-[#35241a]">
+              <div className="px-5 py-2.5 border-b border-zinc-200/80 dark:border-zinc-800">
                 <Tabs
                   variant="segmented"
                   ariaLabel="Project sections"
@@ -735,7 +735,7 @@ export function ProjectsView({
 
               {subTab === 'code' && (
                 <div className="grid grid-cols-1 md:grid-cols-12 min-h-[440px]">
-                  <div className="md:col-span-3 border-b md:border-b-0 md:border-r border-stone-200 dark:border-[#35241a] bg-orange-50/30 dark:bg-[#120c09] p-3 space-y-3">
+                  <div className="md:col-span-3 border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-3 space-y-3">
                     {canModify && (
                       <div className="flex items-center gap-2">
                         <Button
@@ -747,7 +747,7 @@ export function ProjectsView({
                           <Plus className="w-3.5 h-3.5" />
                           <span>File</span>
                         </Button>
-                        <label className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#1c140e] text-stone-700 dark:text-stone-200 hover:bg-orange-50/50 dark:hover:bg-[#261a13] cursor-pointer transition-colors">
+                        <label className="flex-1 min-h-[28px] inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer transition-colors">
                           <Upload className="w-3.5 h-3.5" />
                           <span>ZIP</span>
                           <input type="file" accept=".zip" onChange={handleZipUpload} className="hidden" />
@@ -780,15 +780,17 @@ export function ProjectsView({
                         return (
                           <div
                             key={f.id}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                            className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-orange-50/90 dark:bg-[#261a13] font-medium text-orange-900 dark:text-orange-100 shadow-xs border border-orange-200/80 dark:border-[#442e20]'
-                                : 'text-stone-600 dark:text-stone-400 hover:bg-white/70 dark:hover:bg-[#221710]/60'
+                                ? 'bg-white dark:bg-zinc-800/90 font-medium text-zinc-950 dark:text-zinc-50 shadow-xs border border-zinc-200 dark:border-zinc-700'
+                                : 'text-zinc-600 dark:text-zinc-400 hover:bg-white/80 dark:hover:bg-zinc-900/60 border border-transparent'
                             }`}
                             onClick={() => requestSelectFile(f)}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <FileCode2 className="w-3.5 h-3.5 shrink-0 text-stone-400" />
+                              <FileCode2
+                                className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-orange-600 dark:text-orange-400' : 'text-zinc-400'}`}
+                              />
                               <span className="font-mono truncate">{f.file_path}</span>
                             </div>
                             {canModify && detail.files.length > 1 && (
@@ -799,7 +801,7 @@ export function ProjectsView({
                                   e.stopPropagation();
                                   setConfirmDeleteFile(f);
                                 }}
-                                className="p-1 text-stone-400 hover:text-red-500 rounded"
+                                className="p-1 text-zinc-400 hover:text-red-500 rounded"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -813,12 +815,12 @@ export function ProjectsView({
                   <div className="md:col-span-9 flex flex-col min-w-0">
                     {activeFile ? (
                       <>
-                        <div className="px-4 py-2.5 border-b border-stone-200/70 dark:border-[#35241a] flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="px-4 py-2.5 border-b border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <span className="font-mono text-stone-900 dark:text-stone-100 font-medium truncate">
+                            <span className="font-mono text-zinc-950 dark:text-zinc-100 font-medium truncate">
                               {activeFile.file_path}
                             </span>
-                            <span className="text-[11px] font-mono tabular-nums text-stone-400">
+                            <span className="text-[11px] font-mono tabular-nums text-zinc-400">
                               {editorText.length} chars · Cmd/Ctrl+S
                             </span>
                             {isDirty && (
@@ -854,7 +856,7 @@ export function ProjectsView({
 
                         {aiOpen && canUseAi && (
                           <div className="mx-4 my-3">
-                            <Card variant="violet" padding="sm" className="space-y-3 text-xs">
+                            <Card variant="compact" padding="sm" className="space-y-3 text-xs">
                               <form onSubmit={handleAiAssist} className="flex flex-wrap items-center gap-2">
                                 <Select
                                   compact
@@ -884,8 +886,8 @@ export function ProjectsView({
                               </form>
 
                               {aiResult && (
-                                <div className="p-3 rounded-lg bg-white dark:bg-[#140d09] border border-stone-200 dark:border-[#35241a] space-y-2">
-                                  <div className="text-stone-700 dark:text-stone-300 whitespace-pre-wrap leading-relaxed">
+                                <div className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                                  <div className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
                                     {aiResult.explanation}
                                   </div>
                                   {aiResult.code && canModify && (
@@ -921,7 +923,7 @@ export function ProjectsView({
                         />
                       </>
                     ) : (
-                      <div className="p-8 text-xs text-stone-500 dark:text-stone-400">Select a module file to view or edit.</div>
+                      <div className="p-8 text-xs text-zinc-500 dark:text-zinc-400">Select a module file to view or edit.</div>
                     )}
                   </div>
                 </div>
@@ -932,7 +934,7 @@ export function ProjectsView({
                   {canModify && (
                     <Card variant="compact" padding="md">
                       <form onSubmit={handleSaveBinding} className="space-y-3.5 text-xs">
-                        <div className="font-semibold text-sm text-stone-900 dark:text-white">
+                        <div className="font-semibold text-sm text-zinc-950 dark:text-zinc-50">
                           Add Environment Variable, Encrypted Secret, or Cloudflare Binding
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
@@ -1023,7 +1025,7 @@ export function ProjectsView({
                           )}
 
                           {['kv_namespace', 'r2_bucket', 'd1'].includes(bType) && (
-                            <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer pt-5">
+                            <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer pt-5">
                               <input
                                 type="checkbox"
                                 checked={bApproved}
@@ -1049,10 +1051,10 @@ export function ProjectsView({
                       description="Add plain environment variables, encrypted secrets, or D1/R2/KV resource bindings above."
                     />
                   ) : (
-                    <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+                    <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                          <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                             <th className="py-2.5 px-3 font-medium">Name</th>
                             <th className="py-2.5 px-3 font-medium">Type</th>
                             <th className="py-2.5 px-3 font-medium">Environment</th>
@@ -1060,19 +1062,21 @@ export function ProjectsView({
                             <th className="py-2.5 px-3 font-medium text-right">Action</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                           {detail.bindings.map((b) => (
-                            <tr key={b.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
-                              <td className="py-2.5 px-3 font-mono font-medium whitespace-nowrap text-stone-900 dark:text-white">
+                            <tr key={b.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-medium whitespace-nowrap text-zinc-950 dark:text-zinc-50">
                                 {b.binding_name}
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                              <td className="py-2.5 px-3 font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                                 {b.binding_type}
                               </td>
-                              <td className="py-2.5 px-3 whitespace-nowrap">{b.environment_name}</td>
-                              <td className="py-2.5 px-3 font-mono text-stone-600 dark:text-stone-300">
+                              <td className="py-2.5 px-3 whitespace-nowrap text-zinc-700 dark:text-zinc-300">
+                                {b.environment_name}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-zinc-600 dark:text-zinc-300">
                                 {b.isSecretConfigured ? (
-                                  <span className="inline-flex items-center gap-1 text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                                     <Lock className="w-3 h-3" />
                                     <span>Encrypted secret (redacted)</span>
                                   </span>
@@ -1140,7 +1144,7 @@ export function ProjectsView({
                       description="Record invocation logs and runtime telemetry in Cloudflare Workers Observability."
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-stone-200 dark:border-[#35241a]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
                     {canModify && (
                       <Button type="submit" variant="primary" size="md">
                         Save Configuration
@@ -1151,7 +1155,7 @@ export function ProjectsView({
                         variant="outline"
                         size="md"
                         onClick={() => setConfirmDeleteProject(true)}
-                        className="text-red-600 dark:text-red-400 border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        className="text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/30"
                       >
                         Delete Project
                       </Button>
@@ -1270,7 +1274,7 @@ export function ProjectsView({
               placeholder="ghp_..."
             />
           </FormField>
-          <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
             <Button variant="outline" size="md" onClick={() => setGhImportOpen(false)}>
               Cancel
             </Button>
@@ -1331,7 +1335,7 @@ export function ProjectsView({
               />
             </FormField>
           </div>
-          <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
             <Button variant="outline" size="md" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
@@ -1375,12 +1379,12 @@ export function ProjectsView({
       >
         <div className="space-y-4 text-xs">
           {oneClickLoading ? (
-            <div className="py-6 text-center text-stone-500 dark:text-stone-400">
+            <div className="py-6 text-center text-zinc-500 dark:text-zinc-400">
               Checking deployment requirements...
             </div>
           ) : oneClickPreflight ? (
             <>
-              <div className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {oneClickPreflight.checks.map((chk) => (
                   <div key={chk.id} className="py-2.5 flex items-start gap-2.5">
                     {chk.status === 'pass' ? (
@@ -1392,7 +1396,7 @@ export function ProjectsView({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-stone-900 dark:text-white">{chk.label}</span>
+                        <span className="font-semibold text-zinc-950 dark:text-zinc-50">{chk.label}</span>
                         <span
                           className={
                             chk.status === 'pass'
@@ -1405,9 +1409,9 @@ export function ProjectsView({
                           {chk.status === 'pass' ? 'Pass' : chk.status === 'warn' ? 'Warning' : 'Blocked'}
                         </span>
                       </div>
-                      <p className="text-stone-600 dark:text-stone-300 mt-0.5">{chk.detail}</p>
+                      <p className="text-zinc-600 dark:text-zinc-300 mt-0.5">{chk.detail}</p>
                       {chk.remediation && (
-                        <p className="text-stone-500 dark:text-stone-400 mt-0.5">{chk.remediation}</p>
+                        <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">{chk.remediation}</p>
                       )}
                     </div>
                   </div>
@@ -1415,7 +1419,7 @@ export function ProjectsView({
               </div>
 
               {oneClickPreflight.canAutoApproveBindings && (
-                <label className="inline-flex items-center gap-2 pt-2 border-t border-stone-200 dark:border-[#35241a] cursor-pointer text-stone-700 dark:text-stone-300 w-full">
+                <label className="inline-flex items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 cursor-pointer text-zinc-700 dark:text-zinc-300 w-full">
                   <input
                     type="checkbox"
                     checked={approveBindingsOnDeploy}

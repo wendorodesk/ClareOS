@@ -11,7 +11,7 @@ export function DocHelpButton({
   if (!onClick) return null;
   return (
     <Button variant="outline" size="md" onClick={onClick}>
-      <HelpCircle className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
+      <HelpCircle className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </Button>
   );

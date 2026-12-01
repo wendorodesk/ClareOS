@@ -136,12 +136,12 @@ export function SettingsView({
       <SectionCard
         title="Interface Theme"
         description="Switch between Obsidian Orange Dark Mode, Warm Light Mode, or OS System preference. Your choice persists automatically."
-        variant="orange"
+        variant="neutral"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="text-xs text-stone-600 dark:text-stone-300">
+          <div className="text-xs text-zinc-600 dark:text-zinc-300">
             Active palette:{' '}
-            <span className="font-medium text-stone-900 dark:text-white capitalize">{activeThemePref}</span>
+            <span className="font-medium text-zinc-950 dark:text-zinc-50 capitalize">{activeThemePref}</span>
           </div>
           <ThemeSwitcher preference={activeThemePref} onChange={handleThemeChange} variant="segmented" />
         </div>
@@ -182,14 +182,14 @@ export function SettingsView({
             </FormField>
           </div>
 
-          <div className="pt-3 border-t border-stone-200 dark:border-[#35241a] space-y-3">
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 font-medium text-stone-900 dark:text-white">
+              <div className="flex items-center gap-2 font-medium text-zinc-950 dark:text-zinc-50">
                 <Sparkles className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
                 <span>AI Code, Diagnostic &amp; SQL Assistance</span>
               </div>
               {aiQuota && (
-                <div className="font-mono text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+                <div className="font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
                   Daily quota: {aiQuota.dailyUsage.requests}/{aiQuota.dailyUsage.requestLimit} reqs ·{' '}
                   {Math.round(aiQuota.dailyUsage.inputChars / 1000)}k/{Math.round(aiQuota.dailyUsage.charLimit / 1000)}k chars
                 </div>
@@ -214,10 +214,10 @@ export function SettingsView({
       </SectionCard>
 
       {/* Cloudflare OAuth 2.0 + PKCE Integration */}
-      <SectionCard title="Cloudflare Account Integration (OAuth 2.0 + PKCE)" icon={Shield} variant="orange">
+      <SectionCard title="Cloudflare Account Integration (OAuth 2.0 + PKCE)" icon={Shield} variant="neutral">
         <div className="space-y-4">
-          <div className="text-xs text-stone-600 dark:text-stone-300">
-            <span className="font-medium text-stone-900 dark:text-white">Credential Vault: </span>
+          <div className="text-xs text-zinc-600 dark:text-zinc-300">
+            <span className="font-medium text-zinc-950 dark:text-zinc-50">Credential Vault: </span>
             <span>AES-256-GCM (Web Crypto) · Argon2id Password Hashing · CSRF &amp; HTTP-Only Cookies</span>
           </div>
           <CloudflareOAuthPanel

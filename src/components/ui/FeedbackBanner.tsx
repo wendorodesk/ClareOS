@@ -18,12 +18,12 @@ export function FeedbackBanner({
 }: FeedbackBannerProps) {
   const styles =
     variant === 'success'
-      ? 'border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/85 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+      ? 'border-emerald-200/90 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
       : variant === 'error'
-        ? 'border-red-200/90 dark:border-red-900/60 bg-red-50/85 dark:bg-red-950/30 text-red-900 dark:text-red-200'
+        ? 'border-red-200/90 dark:border-red-800/60 bg-red-50/70 dark:bg-red-950/35 text-red-900 dark:text-red-200'
         : variant === 'warning'
-          ? 'border-amber-200/90 dark:border-amber-900/60 bg-amber-50/85 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
-          : 'border-blue-200/80 dark:border-blue-900/60 bg-blue-50/75 dark:bg-blue-950/30 text-blue-900 dark:text-blue-200';
+          ? 'border-amber-200/90 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200'
+          : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/90 text-zinc-900 dark:text-zinc-200';
 
   const Icon =
     variant === 'success'
@@ -37,7 +37,7 @@ export function FeedbackBanner({
   return (
     <div
       role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}
-      className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 shadow-card ${styles}`}
+      className={`rounded-lg border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 ${styles}`}
     >
       <div className="flex items-start gap-2.5 min-w-0 flex-1">
         <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />

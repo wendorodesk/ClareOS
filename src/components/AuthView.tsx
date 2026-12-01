@@ -447,8 +447,8 @@ export function AuthView({
             ];
 
   return (
-    <div className="min-h-screen bg-transparent text-stone-900 dark:text-stone-100 flex flex-col overflow-x-clip">
-      <header className="border-b border-stone-200/80 dark:border-[#35241a] bg-white/88 dark:bg-[#0e0906]/90 backdrop-blur-md sticky top-0 z-30">
+    <div className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col overflow-x-clip">
+      <header className="border-b border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md sticky top-0 z-30">
         <div className="px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -471,7 +471,7 @@ export function AuthView({
                 <button
                   type="button"
                   onClick={() => onNavigatePublic('landing')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-300 hover:text-orange-600 dark:hover:text-orange-300 px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white px-2 py-1.5 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Home</span>
@@ -479,9 +479,9 @@ export function AuthView({
                 <button
                   type="button"
                   onClick={() => openDoc('README.md')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-500/15 px-2.5 py-1.5 rounded-lg border border-orange-200/85 dark:border-orange-500/30 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 transition-colors whitespace-nowrap"
                 >
-                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <BookOpen className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
                   <span>Documentation</span>
                 </button>
               </>
@@ -504,9 +504,9 @@ export function AuthView({
                   openDoc('README.md');
                 }}
                 aria-label="Open documentation"
-                className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-medium text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-500/15 px-2.5 py-1.5 rounded-lg border border-orange-200/85 dark:border-orange-500/30 transition-colors whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 transition-colors whitespace-nowrap"
               >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <BookOpen className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
                 <span>Docs</span>
               </button>
             )}
@@ -515,7 +515,7 @@ export function AuthView({
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileNavOpen}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200 dark:border-[#3d291d] bg-white/95 dark:bg-[#1a120d] text-stone-700 dark:text-stone-200 hover:border-orange-300 dark:hover:border-orange-400/50 transition-colors"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
             >
               {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -524,7 +524,7 @@ export function AuthView({
 
         {/* Compact Narrow-Screen Navigation Drawer */}
         {mobileNavOpen && (
-          <div className="sm:hidden border-t border-stone-200/80 dark:border-[#35241a] bg-white/98 dark:bg-[#140d09]/98 backdrop-blur-md px-4 py-3.5 space-y-3 shadow-popover">
+          <div className="sm:hidden border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-3.5 space-y-3 shadow-popover">
             {onNavigatePublic && (
               <nav aria-label="Authentication navigation" className="grid grid-cols-1 gap-1 text-xs font-medium">
                 <button
@@ -533,9 +533,9 @@ export function AuthView({
                     setMobileNavOpen(false);
                     onNavigatePublic('landing');
                   }}
-                  className="w-full text-left px-3 py-2 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-orange-500/15 flex items-center gap-2"
+                  className="w-full text-left px-3 py-2 rounded-lg text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-2"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5 text-stone-400" aria-hidden="true" />
+                  <ArrowLeft className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
                   <span>Home</span>
                 </button>
                 <button
@@ -544,16 +544,16 @@ export function AuthView({
                     setMobileNavOpen(false);
                     openDoc('README.md');
                   }}
-                  className="w-full text-left px-3 py-2 rounded-lg text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-500/15 flex items-center gap-2 font-semibold"
+                  className="w-full text-left px-3 py-2 rounded-lg text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-2 font-medium"
                 >
-                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <BookOpen className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
                   <span>Documentation</span>
                 </button>
               </nav>
             )}
 
-            <div className="pt-2.5 border-t border-stone-200/80 dark:border-[#35241a] flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Theme</span>
+            <div className="pt-2.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Theme</span>
               <ThemeSwitcher preference={themePreference} onChange={onChangeTheme} variant="segmented" />
             </div>
           </div>
@@ -563,7 +563,7 @@ export function AuthView({
       <main className="flex-1 flex items-center justify-center p-3 sm:p-6 lg:p-8">
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start lg:items-center">
           {/* Primary Side: Authentication Form (Always rendered first on mobile!) */}
-          <Card variant="elevated" padding="none" className="order-1 lg:order-2 lg:col-span-7 p-4 sm:p-8 rounded-2xl w-full">
+          <Card variant="elevated" padding="none" className="order-1 lg:order-2 lg:col-span-7 p-4 sm:p-8 rounded-xl w-full">
             <div className="flex justify-center mb-5">
               <BrandWordmark size="md" />
             </div>
@@ -572,17 +572,17 @@ export function AuthView({
               <div
                 role="tablist"
                 aria-label="Authentication mode"
-                className="flex items-stretch gap-1 p-1 bg-stone-100/90 dark:bg-[#100b08] rounded-xl mb-6 border border-stone-200/85 dark:border-[#35241a]"
+                className="flex items-stretch gap-1 p-1 bg-zinc-100 dark:bg-zinc-950 rounded-lg mb-6 border border-zinc-200 dark:border-zinc-800"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'login'}
                   onClick={() => switchAuthMode('login')}
-                  className={`flex-1 min-h-[36px] py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-lg transition-all whitespace-normal sm:whitespace-nowrap ${
+                  className={`flex-1 min-h-[34px] py-1.5 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-md transition-colors whitespace-normal sm:whitespace-nowrap ${
                     mode === 'login'
-                      ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow border border-orange-400/30'
-                      : 'text-stone-700 dark:text-stone-300 hover:text-orange-800 dark:hover:text-orange-200'
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs border border-zinc-200/80 dark:border-zinc-700'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                   }`}
                 >
                   Sign In
@@ -592,10 +592,10 @@ export function AuthView({
                   role="tab"
                   aria-selected={mode === 'register'}
                   onClick={() => switchAuthMode('register')}
-                  className={`flex-1 min-h-[36px] py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-lg transition-all whitespace-normal sm:whitespace-nowrap ${
+                  className={`flex-1 min-h-[34px] py-1.5 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-md transition-colors whitespace-normal sm:whitespace-nowrap ${
                     mode === 'register'
-                      ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow border border-orange-400/30'
-                      : 'text-stone-700 dark:text-stone-300 hover:text-orange-800 dark:hover:text-orange-200'
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs border border-zinc-200/80 dark:border-zinc-700'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                   }`}
                 >
                   Create Account
@@ -605,10 +605,10 @@ export function AuthView({
                   role="tab"
                   aria-selected={mode === 'forgot' || mode === 'reset'}
                   onClick={() => switchAuthMode('forgot')}
-                  className={`flex-1 min-h-[36px] py-2 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-lg transition-all whitespace-normal sm:whitespace-nowrap ${
+                  className={`flex-1 min-h-[34px] py-1.5 px-1.5 sm:px-3 text-[11px] sm:text-xs font-medium leading-tight text-center rounded-md transition-colors whitespace-normal sm:whitespace-nowrap ${
                     mode === 'forgot' || mode === 'reset'
-                      ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow border border-orange-400/30'
-                      : 'text-stone-700 dark:text-stone-300 hover:text-orange-800 dark:hover:text-orange-200'
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs border border-zinc-200/80 dark:border-zinc-700'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
                   }`}
                 >
                   Reset Password
@@ -640,14 +640,14 @@ export function AuthView({
             {mode === 'verify_email' ? (
               <div className="space-y-5">
                 <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-orange-700 dark:text-orange-400">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-orange-600 dark:text-orange-400">
                     <MailCheck className="w-4 h-4" aria-hidden="true" />
                     <span>Email Verification</span>
                   </div>
-                  <h2 className="text-lg font-bold text-stone-900 dark:text-white">
+                  <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
                     Confirm your email address
                   </h2>
-                  <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     {emailVerificationStatus?.status === 'success'
                       ? 'Your email address is verified. Sign in to unlock sensitive security, team invitation, and organization creation actions.'
                       : emailVerificationStatus?.status === 'error'
@@ -656,8 +656,8 @@ export function AuthView({
                   </p>
                 </div>
 
-                <div className="p-3.5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-stone-50/80 dark:bg-[#120c09] text-xs text-stone-600 dark:text-stone-300 space-y-2">
-                  <div className="font-semibold text-stone-900 dark:text-white">Need a new verification link?</div>
+                <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs text-zinc-600 dark:text-zinc-400 space-y-2">
+                  <div className="font-semibold text-zinc-950 dark:text-zinc-50">Need a new verification link?</div>
                   <p className="leading-relaxed">
                     Sign in to your account and click <strong>Resend Verification Email</strong> on the top
                     workspace banner or inside <strong>Security &amp; Identity</strong>.
@@ -666,7 +666,7 @@ export function AuthView({
                     <button
                       type="button"
                       onClick={() => openDoc('troubleshooting/authentication.md')}
-                      className="text-orange-700 dark:text-orange-400 hover:underline font-medium inline-flex items-center gap-1"
+                      className="text-orange-600 dark:text-orange-400 hover:underline font-medium inline-flex items-center gap-1"
                     >
                       <span>Read email verification troubleshooting →</span>
                     </button>
@@ -685,8 +685,8 @@ export function AuthView({
             ) : mode === 'org_select' ? (
               <div className="space-y-4">
                 <div>
-                  <h2 className="text-base font-semibold text-stone-900 dark:text-white">Choose Organization</h2>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                  <h2 className="text-base font-semibold text-zinc-950 dark:text-zinc-50">Choose Organization</h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                     Your account belongs to multiple workspaces. Select which organization to enter.
                   </p>
                 </div>
@@ -697,20 +697,20 @@ export function AuthView({
                       type="button"
                       disabled={loading}
                       onClick={() => handleSelectOrg(org.organizationId)}
-                      className="w-full p-3.5 rounded-xl border border-stone-200 dark:border-[#3d291d] hover:border-orange-400 hover:bg-orange-50/45 dark:hover:border-orange-400/60 dark:hover:bg-orange-500/10 text-left flex items-center justify-between transition-all"
+                      className="w-full p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 text-left flex items-center justify-between transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-orange-600 dark:text-orange-400 ring-1 ring-zinc-200/70 dark:ring-zinc-700/70 flex items-center justify-center shrink-0">
                           <Building2 className="w-4 h-4" aria-hidden="true" />
                         </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-semibold text-stone-900 dark:text-white truncate">
+                          <div className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                             {org.organizationName}
                           </div>
-                          <div className="text-xs font-mono text-stone-500 truncate">{org.organizationSlug}</div>
+                          <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">{org.organizationSlug}</div>
                         </div>
                       </div>
-                      <span className="text-xs font-mono text-stone-600 dark:text-stone-300 shrink-0">{org.role}</span>
+                      <span className="text-xs font-mono text-zinc-600 dark:text-zinc-300 shrink-0">{org.role}</span>
                     </button>
                   ))}
                 </div>
@@ -720,7 +720,7 @@ export function AuthView({
                     switchAuthMode('login');
                     setPendingOrgs([]);
                   }}
-                  className="text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-white"
+                  className="text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white"
                 >
                   Back to Sign In
                 </button>
@@ -730,10 +730,10 @@ export function AuthView({
                 {mode === 'mfa_verify' && (
                   <div className="space-y-3">
                     <div>
-                      <h2 className="text-base font-semibold text-stone-900 dark:text-white">
+                      <h2 className="text-base font-semibold text-zinc-950 dark:text-zinc-50">
                         Two-Factor Verification
                       </h2>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                         Enter the 6-digit code from your authenticator app or a single-use recovery code.
                       </p>
                     </div>
@@ -776,13 +776,13 @@ export function AuthView({
                         />
                       </FormField>
                     </div>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
                       Creating an organization provisions an isolated workspace with you as initial Super Admin.{' '}
                       {onNavigatePublic && (
                         <button
                           type="button"
                           onClick={() => openDoc('getting-started/first-setup.md')}
-                          className="text-orange-700 dark:text-orange-400 hover:underline font-medium"
+                          className="text-orange-600 dark:text-orange-400 hover:underline font-medium"
                         >
                           Read setup guide
                         </button>
@@ -841,7 +841,7 @@ export function AuthView({
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -850,9 +850,9 @@ export function AuthView({
                 )}
 
                 {mode === 'forgot' && (
-                  <div className="p-3 rounded-xl border border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                  <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     Enter your registered email to receive a password reset link. Requires server email delivery (
-                    <code className="font-mono">RESEND_API_KEY</code> or <code className="font-mono">EMAIL_WEBHOOK_URL</code>
+                    <code className="font-mono text-zinc-800 dark:text-zinc-200">RESEND_API_KEY</code> or <code className="font-mono text-zinc-800 dark:text-zinc-200">EMAIL_WEBHOOK_URL</code>
                     ).
                   </div>
                 )}
@@ -880,11 +880,11 @@ export function AuthView({
                 {mode === 'login' && (
                   <div className="pt-2 space-y-3">
                     <div className="relative flex items-center py-1">
-                      <div className="flex-grow border-t border-stone-200 dark:border-[#35241a]" />
-                      <span className="shrink mx-3 text-xs text-stone-500 dark:text-stone-400">
+                      <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
+                      <span className="shrink mx-3 text-xs text-zinc-500 dark:text-zinc-400">
                         Or continue with
                       </span>
-                      <div className="flex-grow border-t border-stone-200 dark:border-[#35241a]" />
+                      <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
                     </div>
 
                     <Button
@@ -913,8 +913,8 @@ export function AuthView({
                             }
                             className={`min-h-[38px] py-2 px-2 text-xs font-medium rounded-lg border transition-colors capitalize ${
                               sp.configured
-                                ? 'border-stone-200 dark:border-[#3d291d] hover:bg-orange-50/60 dark:hover:bg-[#261a13] text-stone-800 dark:text-stone-200'
-                                : 'border-stone-200 dark:border-[#2e1f16] text-stone-400 dark:text-stone-500 hover:bg-stone-50 dark:hover:bg-[#1a120d]'
+                                ? 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 text-zinc-800 dark:text-zinc-200'
+                                : 'border-zinc-200/80 dark:border-zinc-800/70 text-zinc-400 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900'
                             }`}
                           >
                             {sp.provider}
@@ -923,18 +923,18 @@ export function AuthView({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-stone-500 dark:text-stone-400 border-t border-stone-200/70 dark:border-[#35241a]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200/80 dark:border-zinc-800">
                       <button
                         type="button"
                         onClick={() => switchAuthMode('forgot')}
-                        className="hover:text-orange-700 dark:hover:text-orange-300"
+                        className="hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors"
                       >
                         Forgot password?
                       </button>
                       <button
                         type="button"
                         onClick={() => switchAuthMode('verify_email')}
-                        className="hover:text-orange-700 dark:hover:text-orange-300"
+                        className="hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors"
                       >
                         Email verification help
                       </button>
@@ -949,7 +949,7 @@ export function AuthView({
                       switchAuthMode('login');
                       setMfaCode('');
                     }}
-                    className="w-full text-xs text-stone-500 hover:text-stone-900 dark:hover:text-white"
+                    className="w-full text-xs text-zinc-500 hover:text-zinc-950 dark:hover:text-white"
                   >
                     Cancel and return to sign in
                   </button>
@@ -960,14 +960,14 @@ export function AuthView({
                     <button
                       type="button"
                       onClick={() => switchAuthMode(mode === 'forgot' ? 'reset' : 'forgot')}
-                      className="text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white underline"
+                      className="text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white underline"
                     >
                       {mode === 'forgot' ? 'Already have a reset token?' : 'Request another reset link'}
                     </button>
                     <button
                       type="button"
                       onClick={() => switchAuthMode('login')}
-                      className="text-orange-700 dark:text-orange-400 hover:underline font-medium"
+                      className="text-orange-600 dark:text-orange-400 hover:underline font-medium"
                     >
                       Back to Sign In
                     </button>
@@ -980,10 +980,10 @@ export function AuthView({
           {/* Secondary Side: Product Info & Contextual Help / Docs Panel */}
           <div className="order-2 lg:order-1 lg:col-span-5 flex flex-col justify-center space-y-5">
             <div className="space-y-2.5">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-white text-balance leading-[1.15]">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 text-balance leading-[1.15]">
                 ClareOS Control Plane
               </h1>
-              <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Manage connected Cloudflare accounts, Workers, D1, R2, KV, Smart Proxy routes, and Git deployments
                 behind tenant RBAC, MFA, and AES-256-GCM encryption.
               </p>
@@ -992,14 +992,14 @@ export function AuthView({
             {onNavigatePublic && (
               <Card variant="neutral" padding="md" className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-stone-900 dark:text-white">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-950 dark:text-zinc-50">
                     <BookOpen className="w-4 h-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
                     <span>Helpful Guides</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => openDoc('README.md')}
-                    className="text-xs font-medium text-orange-700 dark:text-orange-400 hover:underline"
+                    className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline"
                   >
                     All Docs →
                   </button>
@@ -1013,14 +1013,14 @@ export function AuthView({
                         key={item.docPath}
                         type="button"
                         onClick={() => openDoc(item.docPath)}
-                        className="w-full p-2.5 rounded-xl border border-stone-200/80 dark:border-[#35241a] bg-orange-50/45 dark:bg-[#120c09] hover:border-orange-400 dark:hover:border-orange-400/55 text-left flex items-start gap-2.5 transition-colors"
+                        className="w-full p-2.5 rounded-lg border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-100/70 dark:hover:bg-zinc-900 text-left flex items-start gap-2.5 transition-colors"
                       >
                         <DocIcon className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" aria-hidden="true" />
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-stone-900 dark:text-white truncate">
+                          <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                             {item.label}
                           </div>
-                          <div className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
+                          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1">
                             {item.desc}
                           </div>
                         </div>
@@ -1032,28 +1032,28 @@ export function AuthView({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
-              <Card variant="orange" padding="sm">
+              <Card variant="neutral" padding="sm">
                 <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-900/60 text-orange-700 dark:text-orange-300 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-orange-600 dark:text-orange-400 ring-1 ring-zinc-200/70 dark:ring-zinc-700/70 flex items-center justify-center shrink-0">
                     <Lock className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div className="text-xs space-y-0.5">
-                    <p className="font-semibold text-stone-900 dark:text-white">AES-256-GCM Credential Vault</p>
-                    <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
+                    <p className="font-semibold text-zinc-950 dark:text-zinc-50">AES-256-GCM Credential Vault</p>
+                    <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                       API tokens and OAuth secrets stay encrypted server-side and are never returned to browsers.
                     </p>
                   </div>
                 </div>
               </Card>
 
-              <Card variant="emerald" padding="sm">
+              <Card variant="neutral" padding="sm">
                 <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 ring-1 ring-zinc-200/70 dark:ring-zinc-700/70 flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div className="text-xs space-y-0.5">
-                    <p className="font-semibold text-stone-900 dark:text-white">Hardware Passkeys &amp; TOTP MFA</p>
-                    <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
+                    <p className="font-semibold text-zinc-950 dark:text-zinc-50">Hardware Passkeys &amp; TOTP MFA</p>
+                    <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                       Protect workspaces with WebAuthn passkeys, TOTP codes, and active session revocation.
                     </p>
                   </div>

@@ -238,21 +238,21 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
 
       <Card variant="neutral" padding="sm" className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <Input
             type="text"
             aria-label="Filter workers"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by script name, account, or managed project..."
-            className="pl-9 pr-8 bg-stone-50/70 dark:bg-[#120c09]"
+            className="pl-9 pr-8"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -273,12 +273,12 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
           ))}
         </Select>
 
-        <label className="inline-flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 cursor-pointer px-1">
+        <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer px-1">
           <input
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
-            className="rounded border-stone-300 accent-orange-600"
+            className="rounded border-zinc-300 dark:border-zinc-700 accent-orange-600"
           />
           <span>Show deleted remotely</span>
         </label>
@@ -296,7 +296,7 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
         )}
 
         {!loading && (
-          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400 ml-auto">
+          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 ml-auto">
             {visible.length} worker(s)
           </span>
         )}
@@ -335,7 +335,7 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/85 text-xs font-medium text-stone-500 dark:text-stone-400">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                     <th className="py-3 px-3 w-10 text-center">
                       <span className="sr-only">Select account to sync</span>
                     </th>
@@ -372,14 +372,14 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
                   {paginated.map((w) => {
                     const checked = selectedAccountIds.has(w.cloudflare_account_id);
                     return (
                       <tr
                         key={w.id}
                         onClick={() => setSelectedWorker(w)}
-                        className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 cursor-pointer transition-colors"
+                        className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 cursor-pointer transition-colors"
                       >
                         <td
                           className="py-3 px-3 text-center"
@@ -390,34 +390,34 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
                             aria-label={`Select account ${w.account_name} for sync`}
                             checked={checked}
                             onChange={() => toggleRowAccountSelection(w.cloudflare_account_id)}
-                            className="rounded border-stone-300 accent-orange-600"
+                            className="rounded border-zinc-300 dark:border-zinc-700 accent-orange-600"
                           />
                         </td>
                         <td className="py-3 px-3 sm:px-4 min-w-0">
-                          <div className="font-mono font-semibold text-stone-900 dark:text-white truncate">
+                          <div className="font-mono font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                             {w.script_name}
                           </div>
-                          <div className="sm:hidden text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                          <div className="sm:hidden text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                             {w.account_name} · {formatRelativeTime(w.last_synced_at)}
                           </div>
                         </td>
-                        <td className="hidden sm:table-cell py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">
+                        <td className="hidden sm:table-cell py-3 px-4 text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
                           <div className="font-medium">{w.account_name}</div>
-                          <div className="text-[11px] font-mono text-stone-400">{w.cf_account_id}</div>
+                          <div className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">{w.cf_account_id}</div>
                         </td>
-                        <td className="hidden lg:table-cell py-3 px-4 text-stone-600 dark:text-stone-300">
+                        <td className="hidden lg:table-cell py-3 px-4 text-zinc-600 dark:text-zinc-300">
                           {w.workers_dev_url ? (
                             <div className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400 truncate max-w-[260px]">
                               {w.workers_dev_url}
                             </div>
                           ) : (
-                            <span className="text-stone-400">workers.dev disabled</span>
+                            <span className="text-zinc-400 dark:text-zinc-500">workers.dev disabled</span>
                           )}
                           {w.managed_project_name && (
-                            <div className="text-[11px] text-stone-500">Project: {w.managed_project_name}</div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Project: {w.managed_project_name}</div>
                           )}
                         </td>
-                        <td className="hidden md:table-cell py-3 px-4 font-mono tabular-nums text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                        <td className="hidden md:table-cell py-3 px-4 font-mono tabular-nums text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                           {w.compatibility_date || '—'} · {w.bindings_summary.length} binding(s)
                         </td>
                         <td className="py-3 px-3 sm:px-4">
@@ -429,7 +429,7 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
                             <StatusIndicator status="Connected" />
                           )}
                         </td>
-                        <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-stone-500 whitespace-nowrap">
+                        <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                           {formatRelativeTime(w.last_synced_at)}
                         </td>
                       </tr>
@@ -465,12 +465,12 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Card variant="compact" padding="sm" className="space-y-1">
-                <div className="text-stone-500 dark:text-stone-400">Cloudflare Account ID</div>
-                <div className="font-mono text-stone-900 dark:text-white break-all">{selectedWorker.cf_account_id}</div>
+                <div className="text-zinc-500 dark:text-zinc-400">Cloudflare Account ID</div>
+                <div className="font-mono text-zinc-950 dark:text-zinc-50 break-all">{selectedWorker.cf_account_id}</div>
               </Card>
               <Card variant="compact" padding="sm" className="space-y-1">
-                <div className="text-stone-500 dark:text-stone-400">Compatibility Date</div>
-                <div className="font-mono text-stone-900 dark:text-white">
+                <div className="text-zinc-500 dark:text-zinc-400">Compatibility Date</div>
+                <div className="font-mono text-zinc-950 dark:text-zinc-50">
                   {selectedWorker.compatibility_date || 'Not set'}
                 </div>
               </Card>
@@ -479,8 +479,8 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
             {selectedWorker.workers_dev_url && (
               <Card variant="emerald" padding="sm" className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-stone-600 dark:text-stone-300">workers.dev Endpoint</div>
-                  <div className="font-mono text-emerald-800 dark:text-emerald-300 truncate mt-0.5">
+                  <div className="text-zinc-600 dark:text-zinc-300">workers.dev Endpoint</div>
+                  <div className="font-mono text-emerald-700 dark:text-emerald-300 truncate mt-0.5">
                     {selectedWorker.workers_dev_url}
                   </div>
                 </div>
@@ -496,22 +496,22 @@ export function WorkersView({ accounts, userRole, onOpenDoc }: WorkersViewProps)
               </Card>
             )}
 
-            <div className="space-y-2 border-t border-stone-200 dark:border-[#35241a] pt-3">
+            <div className="space-y-2 border-t border-zinc-200 dark:border-zinc-800 pt-3">
               <div>
-                <span className="text-stone-500 dark:text-stone-400">Handlers: </span>
-                <span className="font-mono text-stone-900 dark:text-white">
+                <span className="text-zinc-500 dark:text-zinc-400">Handlers: </span>
+                <span className="font-mono text-zinc-950 dark:text-zinc-50">
                   {selectedWorker.handlers.join(', ') || 'fetch'}
                 </span>
               </div>
               <div>
-                <span className="text-stone-500 dark:text-stone-400">Compatibility Flags: </span>
-                <span className="font-mono text-stone-900 dark:text-white">
+                <span className="text-zinc-500 dark:text-zinc-400">Compatibility Flags: </span>
+                <span className="font-mono text-zinc-950 dark:text-zinc-50">
                   {selectedWorker.compatibility_flags.join(', ') || 'None'}
                 </span>
               </div>
               <div>
-                <span className="text-stone-500 dark:text-stone-400">Bindings Detected: </span>
-                <span className="font-mono text-stone-900 dark:text-white">
+                <span className="text-zinc-500 dark:text-zinc-400">Bindings Detected: </span>
+                <span className="font-mono text-zinc-950 dark:text-zinc-50">
                   {selectedWorker.bindings_summary.map((b) => `${b.name} (${b.type})`).join(', ') || 'None'}
                 </span>
               </div>

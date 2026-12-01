@@ -254,8 +254,8 @@ export function CloudflareAiView({
       {error && <FeedbackBanner variant="error" message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <MetricCard variant="violet" icon={Sparkles} label="Catalog Models Loaded" value={models.length} />
-        <MetricCard variant="indigo" icon={Bot} label="Configured AI Gateways" value={gateways.length} />
+        <MetricCard variant="neutral" icon={Sparkles} label="Catalog Models Loaded" value={models.length} />
+        <MetricCard variant="neutral" icon={Bot} label="Configured AI Gateways" value={gateways.length} />
       </div>
 
       <Tabs variant="segmented" tabs={tabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Cloudflare AI views" />
@@ -277,7 +277,7 @@ export function CloudflareAiView({
           <Card padding="md" className="lg:col-span-5 space-y-3">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <Input
                   type="text"
                   compact
@@ -292,9 +292,9 @@ export function CloudflareAiView({
                 Search
               </Button>
             </div>
-            <div className="border border-stone-200 dark:border-[#35241a] rounded-xl max-h-96 overflow-y-auto divide-y divide-stone-100 dark:divide-[#2a1d15]">
+            <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl max-h-96 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {models.length === 0 ? (
-                <div className="p-6 text-center text-stone-500 dark:text-stone-400">
+                <div className="p-6 text-center text-zinc-500 dark:text-zinc-400">
                   {loading ? 'Loading models...' : 'No Workers AI models matched.'}
                 </div>
               ) : (
@@ -303,11 +303,13 @@ export function CloudflareAiView({
                     key={m.name}
                     type="button"
                     onClick={() => setSelectedModel(m.name)}
-                    className={`w-full text-left px-3 py-2.5 hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors ${
-                      selectedModel === m.name ? 'bg-orange-50/80 dark:bg-orange-950/25' : ''
+                    className={`w-full text-left px-3 py-2.5 transition-colors border-l-2 ${
+                      selectedModel === m.name
+                        ? 'border-l-orange-600 bg-orange-50/60 dark:bg-orange-500/10'
+                        : 'border-l-transparent hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
                     }`}
                   >
-                    <div className="font-mono font-medium text-stone-900 dark:text-white truncate">{m.name}</div>
+                    <div className="font-mono font-medium text-zinc-950 dark:text-zinc-50 truncate">{m.name}</div>
                     {m.task?.name && (
                       <div className="text-[11px] text-orange-600 dark:text-orange-400 mt-0.5">{m.task.name}</div>
                     )}
@@ -319,10 +321,10 @@ export function CloudflareAiView({
 
           <Card padding="md" className="lg:col-span-7 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-stone-900 dark:text-white">
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 Quota-Protected Inference Sandbox
               </h2>
-              <p className="text-stone-500 dark:text-stone-400 mt-0.5">
+              <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Enforces per-organization daily AI usage quotas and rate limits before calling Cloudflare Workers AI.
               </p>
             </div>
@@ -353,9 +355,9 @@ export function CloudflareAiView({
             </form>
 
             {inferenceResult !== null && (
-              <div className="border-t border-stone-200 dark:border-[#35241a] pt-3">
-                <div className="font-medium text-stone-700 dark:text-stone-300 mb-1">Response Payload</div>
-                <pre className="p-3 rounded-xl bg-stone-50 dark:bg-[#120c09] border border-stone-200 dark:border-[#35241a] font-mono text-[11px] whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
+              <div className="border-t border-zinc-200 dark:border-zinc-800 pt-3">
+                <div className="font-medium text-zinc-700 dark:text-zinc-300 mb-1">Response Payload</div>
+                <pre className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
                   {JSON.stringify(inferenceResult, null, 2)}
                 </pre>
               </div>
@@ -365,7 +367,7 @@ export function CloudflareAiView({
       ) : (
         <div className="space-y-6 text-xs">
           <Card padding="md" className="space-y-4">
-            <h2 className="text-sm font-semibold text-stone-900 dark:text-white">AI Gateways</h2>
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">AI Gateways</h2>
             {canWrite && (
               <form onSubmit={handleCreateGateway} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <Input
@@ -397,32 +399,32 @@ export function CloudflareAiView({
               </form>
             )}
 
-            <div className="overflow-x-auto border border-stone-200 dark:border-[#35241a] rounded-xl">
+            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
-                    <th className="py-2 px-3 font-medium">Gateway ID</th>
-                    <th className="py-2 px-3 font-medium">Log Collection</th>
-                    <th className="py-2 px-3 font-medium">Created</th>
-                    <th className="py-2 px-3 font-medium text-right">Actions</th>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
+                    <th className="py-2.5 px-3 font-medium">Gateway ID</th>
+                    <th className="py-2.5 px-3 font-medium">Log Collection</th>
+                    <th className="py-2.5 px-3 font-medium">Created</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {gateways.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-6 text-center text-stone-500 dark:text-stone-400">
+                      <td colSpan={4} className="py-6 text-center text-zinc-500 dark:text-zinc-400">
                         No AI Gateways configured on this account.
                       </td>
                     </tr>
                   ) : (
                     gateways.map((gw) => (
-                      <tr key={gw.id}>
-                        <td className="py-2 px-3 font-mono font-medium text-stone-900 dark:text-white">{gw.id}</td>
-                        <td className="py-2 px-3 font-mono">{gw.collect_logs ? 'Enabled' : 'Disabled'}</td>
-                        <td className="py-2 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <tr key={gw.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-medium text-zinc-950 dark:text-zinc-50">{gw.id}</td>
+                        <td className="py-2.5 px-3 font-mono">{gw.collect_logs ? 'Enabled' : 'Disabled'}</td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                           {gw.created_at ? formatDateTime(gw.created_at) : '—'}
                         </td>
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <Button variant="outline" size="xs" onClick={() => handleInspectGatewayLogs(gw.id)}>
                               View Logs
@@ -449,10 +451,10 @@ export function CloudflareAiView({
 
           {selectedGatewayId && (
             <Card padding="md" className="space-y-3">
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-white">
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 Gateway Logs — {selectedGatewayId}
               </h3>
-              <pre className="p-3 rounded-xl bg-stone-50 dark:bg-[#120c09] border border-stone-200 dark:border-[#35241a] font-mono text-[11px] whitespace-pre-wrap break-all max-h-72 overflow-y-auto">
+              <pre className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] whitespace-pre-wrap break-all max-h-72 overflow-y-auto">
                 {gatewayLogs.length === 0 ? 'No logs recorded for this AI Gateway yet.' : JSON.stringify(gatewayLogs, null, 2)}
               </pre>
             </Card>

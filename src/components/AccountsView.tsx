@@ -818,7 +818,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
       {/* Search & Filters Toolbar */}
       <Card variant="neutral" padding="sm" className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <Input
             type="text"
             aria-label="Search accounts"
@@ -828,7 +828,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
               setPage(1);
             }}
             placeholder="Search name, alias, tag, group, or 32-char Account ID..."
-            className="pl-9 pr-8 bg-stone-50/70 dark:bg-[#120c09]"
+            className="pl-9 pr-8"
           />
           {search && (
             <button
@@ -838,7 +838,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                 setPage(1);
               }}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -947,19 +947,19 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09]/80 text-xs font-medium text-stone-500 dark:text-stone-400">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-3 sm:px-4 w-10">
                     <button
                       type="button"
                       onClick={toggleSelectAllPage}
                       aria-label={allOnPageSelected ? 'Deselect all on page' : 'Select all on page'}
                       aria-pressed={allOnPageSelected}
-                      className="p-1 rounded hover:bg-stone-100 dark:hover:bg-[#261a13]"
+                      className="p-1 rounded hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
                     >
                       {allOnPageSelected ? (
                         <CheckSquare className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                       ) : (
-                        <Square className="w-4 h-4 text-stone-400" />
+                        <Square className="w-4 h-4 text-zinc-400" />
                       )}
                     </button>
                   </th>
@@ -972,31 +972,31 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                   <th className="py-3 px-3 sm:px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
                 {paged.map((acct) => (
-                  <tr key={acct.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                  <tr key={acct.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                     <td className="py-3 px-3 sm:px-4">
                       <button
                         type="button"
                         onClick={() => toggleSelect(acct.id)}
                         aria-label={`Select ${acct.accountName}`}
                         aria-pressed={selectedIds.has(acct.id)}
-                        className="p-1 rounded hover:bg-stone-100 dark:hover:bg-[#261a13]"
+                        className="p-1 rounded hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
                       >
                         {selectedIds.has(acct.id) ? (
                           <CheckSquare className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                         ) : (
-                          <Square className="w-4 h-4 text-stone-400" />
+                          <Square className="w-4 h-4 text-zinc-400" />
                         )}
                       </button>
                     </td>
                     <td className="py-3 px-3 sm:px-4 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-stone-900 dark:text-white">
+                        <span className="font-medium text-zinc-950 dark:text-zinc-50">
                           {acct.alias || acct.accountName}
                         </span>
                         {acct.alias && acct.alias !== acct.accountName && (
-                          <span className="text-[11px] text-stone-500 dark:text-stone-400">({acct.accountName})</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">({acct.accountName})</span>
                         )}
                         {acct.isDefault && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
@@ -1007,7 +1007,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                         )}
                       </div>
                       {(acct.accountGroup || (acct.labels && acct.labels.length > 0)) && (
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-stone-500 dark:text-stone-400">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                           {acct.accountGroup && <span>{acct.accountGroup}</span>}
                           {acct.accountGroup && acct.labels && acct.labels.length > 0 && (
                             <span aria-hidden="true">·</span>
@@ -1017,7 +1017,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                           )}
                         </div>
                       )}
-                      <div className="md:hidden mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                      <div className="md:hidden mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                         <span>{acct.authType === 'api_token' ? 'Token' : 'OAuth'}</span>
                         <span aria-hidden="true">·</span>
                         <span>{acct.workerCount} workers</span>
@@ -1025,21 +1025,21 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                         <span>{acct.cfAccountId.slice(0, 8)}...</span>
                       </div>
                       {acct.statusMessage && (
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate max-w-[260px] mt-0.5">
+                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[260px] mt-0.5">
                           {acct.statusMessage}
                         </div>
                       )}
                     </td>
-                    <td className="hidden lg:table-cell py-3 px-4 font-mono tabular-nums text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                    <td className="hidden lg:table-cell py-3 px-4 font-mono tabular-nums text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
                       {acct.cfAccountId}
                     </td>
-                    <td className="hidden md:table-cell py-3 px-4 text-stone-600 dark:text-stone-300 space-y-1 whitespace-nowrap">
+                    <td className="hidden md:table-cell py-3 px-4 text-zinc-600 dark:text-zinc-300 space-y-1 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <span>{acct.authType === 'api_token' ? 'API Token' : 'Cloudflare OAuth'}</span>
-                        <span aria-hidden="true" className="text-stone-300 dark:text-[#3d291d]">·</span>
+                        <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                         {renderTokenHealthStatus(acct)}
                       </div>
-                      <div className="text-[11px] text-stone-400 font-mono">
+                      <div className="text-[11px] text-zinc-400 dark:text-zinc-500 font-mono">
                         AES-256-GCM · {acct.keyVersion}
                         {acct.tokenExpiresAt ? ` · exp ${formatRelativeTime(acct.tokenExpiresAt)}` : ''}
                       </div>
@@ -1047,13 +1047,13 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                     <td className="py-3 px-3 sm:px-4">
                       <StatusIndicator status={acct.status} />
                     </td>
-                    <td className="hidden xl:table-cell py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden xl:table-cell py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       <div>{formatRelativeTime(acct.lastSyncedAt)}</div>
                       {acct.lastSyncedAt && (
                         <div className="text-[11px]">{formatDateTime(acct.lastSyncedAt)}</div>
                       )}
                     </td>
-                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums font-medium text-stone-900 dark:text-white">
+                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums font-medium text-zinc-950 dark:text-zinc-50">
                       {acct.workerCount}
                     </td>
                     <td className="py-3 px-4">
@@ -1067,7 +1067,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                                 disabled={busyAccountId === acct.id}
                                 title="Set as default account"
                                 aria-label={`Set ${acct.accountName} as default account`}
-                                className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded border border-stone-200 dark:border-[#3d291d] hover:bg-orange-50 dark:hover:bg-orange-950/30 text-stone-500 hover:text-orange-600 dark:hover:text-orange-400 disabled:opacity-50"
+                                className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 hover:text-amber-600 dark:hover:text-amber-400 disabled:opacity-50 transition-colors"
                               >
                                 <Star className="w-3.5 h-3.5" />
                               </button>
@@ -1078,9 +1078,9 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                               disabled={busyAccountId === acct.id}
                               title="Quick Connect: refresh token or re-authenticate this account"
                               aria-label={`Quick Connect ${acct.accountName}`}
-                              className="min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1 rounded border border-orange-300 dark:border-orange-700/60 bg-orange-50/70 dark:bg-orange-950/30 hover:bg-orange-100 dark:hover:bg-orange-950/50 text-orange-800 dark:text-orange-200 font-medium whitespace-nowrap shrink-0 disabled:opacity-50"
+                              className="min-h-[30px] px-2.5 py-1 inline-flex items-center gap-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-medium whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors"
                             >
-                              <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <Zap className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
                               <span>Quick Connect</span>
                             </button>
                             <button
@@ -1088,7 +1088,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                               onClick={() => handleTest(acct.id)}
                               disabled={busyAccountId === acct.id}
                               title="Verify credentials & permissions"
-                              className="min-h-[32px] px-2.5 py-1 rounded border border-stone-200 dark:border-[#3d291d] hover:bg-stone-100 dark:hover:bg-[#261a13] text-stone-700 dark:text-stone-200 whitespace-nowrap disabled:opacity-50"
+                              className="min-h-[30px] px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 font-medium whitespace-nowrap disabled:opacity-50 transition-colors"
                             >
                               Test
                             </button>
@@ -1097,7 +1097,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                               onClick={() => handleSync(acct.id)}
                               disabled={busyAccountId === acct.id}
                               title="Synchronize Worker inventory"
-                              className="min-h-[32px] px-2.5 py-1 rounded border border-stone-200 dark:border-[#3d291d] hover:bg-stone-100 dark:hover:bg-[#261a13] text-stone-700 dark:text-stone-200 whitespace-nowrap disabled:opacity-50"
+                              className="min-h-[30px] px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 font-medium whitespace-nowrap disabled:opacity-50 transition-colors"
                             >
                               Sync
                             </button>
@@ -1114,7 +1114,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                               }}
                               title="Edit alias, group, tags, or rotate API token"
                               aria-label={`Edit or rotate token for ${acct.accountName}`}
-                              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded border border-stone-200 dark:border-[#3d291d] hover:bg-stone-100 dark:hover:bg-[#261a13] text-stone-600 dark:text-stone-300"
+                              className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
                             </button>
@@ -1127,7 +1127,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                             disabled={busyAccountId === acct.id}
                             title="Disconnect account"
                             aria-label={`Disconnect ${acct.accountName}`}
-                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded border border-stone-200 dark:border-[#3d291d] hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 disabled:opacity-50"
+                            className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 disabled:opacity-50 transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1142,8 +1142,8 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
         )}
 
         {totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-stone-200 dark:border-[#35241a] flex items-center justify-between text-xs text-stone-500">
-            <span className="tabular-nums">
+          <div className="px-4 py-3 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <span className="font-mono tabular-nums">
               Page {page} of {totalPages} ({filtered.length} accounts)
             </span>
             <div className="flex items-center gap-2">
@@ -1151,7 +1151,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="min-h-[32px] px-3 py-1 rounded border border-stone-200 dark:border-[#3d291d] disabled:opacity-40"
+                className="min-h-[30px] px-3 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
               >
                 Previous
               </button>
@@ -1159,7 +1159,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
-                className="min-h-[32px] px-3 py-1 rounded border border-stone-200 dark:border-[#3d291d] disabled:opacity-40"
+                className="min-h-[30px] px-3 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
               >
                 Next
               </button>
@@ -1195,16 +1195,16 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
         preventClose={wizardLoading}
       >
         <div className="space-y-5">
-          <div role="tablist" className="flex items-center gap-1 p-1 bg-stone-100/90 dark:bg-[#120c09] border border-stone-200/90 dark:border-[#35241a] rounded-lg">
+          <div role="tablist" className="flex items-center gap-1 p-1 bg-zinc-100/90 dark:bg-zinc-950 border border-zinc-200/90 dark:border-zinc-800 rounded-lg">
             <button
               type="button"
               role="tab"
               aria-selected={wizardTab === 'api_token'}
               onClick={() => setWizardTab('api_token')}
-              className={`flex-1 min-h-[34px] py-1.5 px-3 text-xs font-medium rounded-md transition-all ${
+              className={`flex-1 min-h-[32px] py-1.5 px-3 text-xs font-medium rounded-md transition-colors ${
                 wizardTab === 'api_token'
-                  ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow'
-                  : 'text-stone-700 dark:text-stone-300 hover:text-orange-800 dark:hover:text-orange-200'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs ring-1 ring-zinc-200/70 dark:ring-zinc-700/70'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
               }`}
             >
               API Token Wizard
@@ -1214,10 +1214,10 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
               role="tab"
               aria-selected={wizardTab === 'oauth'}
               onClick={() => setWizardTab('oauth')}
-              className={`flex-1 min-h-[34px] py-1.5 px-3 text-xs font-medium rounded-md transition-all ${
+              className={`flex-1 min-h-[32px] py-1.5 px-3 text-xs font-medium rounded-md transition-colors ${
                 wizardTab === 'oauth'
-                  ? 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white shadow-nav-glow'
-                  : 'text-stone-700 dark:text-stone-300 hover:text-orange-800 dark:hover:text-orange-200'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 shadow-xs ring-1 ring-zinc-200/70 dark:ring-zinc-700/70'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100'
               }`}
             >
               Cloudflare OAuth 2.0
@@ -1226,15 +1226,15 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
 
           {wizardTab === 'api_token' ? (
             <form onSubmit={handleConnectToken} className="space-y-4">
-              <Card variant="orange" padding="sm" className="text-xs text-stone-700 dark:text-stone-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-semibold text-orange-950 dark:text-orange-100">
+              <Card variant="compact" padding="sm" className="text-xs text-zinc-600 dark:text-zinc-300 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-950 dark:text-zinc-50">
                   <ShieldCheck className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
                   <span>Required Cloudflare API Token Permissions</span>
                 </div>
                 <p>
                   Create a scoped token in Cloudflare Dashboard with{' '}
-                  <span className="font-mono text-stone-900 dark:text-white">Account Settings:Read</span> and{' '}
-                  <span className="font-mono text-stone-900 dark:text-white">Workers Scripts:Edit</span>.
+                  <span className="font-mono text-zinc-950 dark:text-zinc-100">Account Settings:Read</span> and{' '}
+                  <span className="font-mono text-zinc-950 dark:text-zinc-100">Workers Scripts:Edit</span>.
                 </p>
               </Card>
 
@@ -1305,16 +1305,17 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                 />
               </FormField>
 
-              <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isDefault}
                   onChange={(e) => setIsDefault(e.target.checked)}
+                  className="rounded border-zinc-300 dark:border-zinc-700 accent-orange-600"
                 />
                 <span>Set as organization default account</span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                 <Button variant="outline" size="md" onClick={() => setWizardOpen(false)}>
                   Cancel
                 </Button>
@@ -1331,7 +1332,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                 onConnectionChanged={onRefresh}
                 onSuccessClose={() => setWizardOpen(false)}
               />
-              <div className="flex justify-end pt-2 border-t border-stone-200 dark:border-[#35241a]">
+              <div className="flex justify-end pt-2 border-t border-zinc-200 dark:border-zinc-800">
                 <Button variant="outline" size="md" onClick={() => setWizardOpen(false)}>
                   Close
                 </Button>
@@ -1351,8 +1352,8 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
         preventClose={wizardLoading}
       >
         <form onSubmit={handleBulkImportSubmit} className="space-y-4 text-xs">
-          <Card variant="compact" padding="sm" className="text-stone-600 dark:text-stone-400 space-y-1">
-            <div className="font-medium text-stone-800 dark:text-stone-200">Supported Formats (up to 50 accounts per batch):</div>
+          <Card variant="compact" padding="sm" className="text-zinc-600 dark:text-zinc-400 space-y-1">
+            <div className="font-medium text-zinc-900 dark:text-zinc-100">Supported Formats (up to 50 accounts per batch):</div>
             <div>
               CSV: <code className="font-mono">accountName,cfAccountId,apiToken,accountGroup,alias,tag1|tag2</code>
             </div>
@@ -1371,17 +1372,18 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
             placeholder={'Prod US,01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6,cf_token_here,production,us-east,edge|primary\nStaging EU,fedcba9876543210fedcba9876543210,cf_token_here,staging,eu-west,qa'}
           />
 
-          <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
             <input
               type="checkbox"
               checked={bulkSyncOnImport}
               onChange={(e) => setBulkSyncOnImport(e.target.checked)}
+              className="rounded border-zinc-300 dark:border-zinc-700 accent-orange-600"
             />
             <span>Automatically synchronize Worker inventory after verification</span>
           </label>
 
           {bulkResults && (
-            <div className="max-h-40 overflow-y-auto border border-stone-200 dark:border-[#35241a] rounded-lg divide-y divide-stone-100 dark:divide-[#2a1d15]">
+            <div className="max-h-40 overflow-y-auto border border-zinc-200 dark:border-zinc-800 rounded-lg divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {bulkResults.map((r, i) => (
                 <div key={`${r.cfAccountId}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] truncate">
@@ -1397,7 +1399,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
             <Button variant="outline" size="md" onClick={() => setBulkImportOpen(false)}>
               Close
             </Button>
@@ -1470,15 +1472,16 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
               placeholder="Enter replacement API token"
             />
           </FormField>
-          <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
             <input
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
+              className="rounded border-zinc-300 dark:border-zinc-700 accent-orange-600"
             />
             <span>Set as organization default account</span>
           </label>
-          <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
             <Button variant="outline" size="md" onClick={() => setRotateAccount(null)}>
               Cancel
             </Button>
@@ -1527,7 +1530,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
 
             {quickConnectStatus?.oauthUrl && (
               <Card variant="compact" padding="sm" className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-stone-600 dark:text-stone-300">
+                <span className="text-[11px] text-zinc-600 dark:text-zinc-300">
                   Open the Cloudflare OAuth authorization flow manually:
                 </span>
                 <Button
@@ -1545,23 +1548,23 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
 
             {quickConnectStatus?.permissions && quickConnectStatus.permissions.length > 0 && (
               <Card variant="compact" padding="sm" className="space-y-1">
-                <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                   Verified Permissions
                 </div>
-                <div className="font-mono text-[11px] text-stone-800 dark:text-stone-200">
+                <div className="font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
                   {quickConnectStatus.permissions.join(', ')}
                 </div>
               </Card>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60">
               <div className="space-y-0.5">
-                <div className="font-medium text-stone-900 dark:text-white">
+                <div className="font-medium text-zinc-950 dark:text-zinc-50">
                   {quickConnectAccount.authType === 'oauth'
                     ? 'Refresh OAuth Session'
                     : 'Verify Stored API Token'}
                 </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   Test current encrypted credentials or exchange OAuth refresh token.
                 </div>
               </div>
@@ -1579,12 +1582,12 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
             </div>
 
             {(oauthConfig?.configured || quickConnectStatus?.oauthConfigured) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-stone-200 dark:border-[#35241a]">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
                 <div className="space-y-0.5">
-                  <div className="font-medium text-stone-900 dark:text-white">
+                  <div className="font-medium text-zinc-950 dark:text-zinc-50">
                     Re-authorize via Cloudflare OAuth
                   </div>
-                  <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     Launch PKCE consent window to renew access &amp; refresh tokens.
                   </div>
                 </div>
@@ -1617,7 +1620,7 @@ export function AccountsView({ accounts, userRole, onRefresh, onOpenDoc }: Accou
                   placeholder="Paste replacement Cloudflare API Token"
                 />
               </FormField>
-              <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-[#35241a]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                 <Button
                   type="button"
                   variant="outline"

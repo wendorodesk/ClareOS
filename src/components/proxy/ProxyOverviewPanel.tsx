@@ -91,7 +91,7 @@ export function ProxyOverviewPanel({
             title="Proxy Mapping & Request Health"
             subtitle="Live gateway verification and status distribution"
             icon={Shield}
-            variant="teal"
+            variant="neutral"
             empty={
               !overview ||
               (overview.healthyMappings + overview.unhealthyMappings === 0 && (overview.totalRequests ?? 0) === 0)
@@ -140,7 +140,7 @@ export function ProxyOverviewPanel({
             title="Requests & Errors by Hostname"
             subtitle="Top mapped public hostnames"
             icon={Activity}
-            variant="indigo"
+            variant="neutral"
             empty={metricsByHostname.length === 0}
             emptyTitle="No hostname traffic logged"
             emptyDescription="Gateway requests and upstream latency per hostname appear here once traffic is proxied."
@@ -166,11 +166,11 @@ export function ProxyOverviewPanel({
         title="Cloudflare Wildcard Routing & DNS Model"
         description="How ClareOS provisions shared wildcard routes in Account A and forwards traffic to secondary Worker origins."
         icon={Globe}
-        variant="orange"
+        variant="neutral"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
           <div className="space-y-1.5">
-            <div className="font-semibold text-stone-900 dark:text-white">
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50">
               1. Wildcard Worker Routes (Supported)
             </div>
             <p>
@@ -180,7 +180,7 @@ export function ProxyOverviewPanel({
             </p>
           </div>
           <div className="space-y-1.5">
-            <div className="font-semibold text-stone-900 dark:text-white">2. DNS Records &amp; Custom Domains</div>
+            <div className="font-semibold text-zinc-950 dark:text-zinc-50">2. DNS Records &amp; Custom Domains</div>
             <p>
               Wildcard Worker Routes do not create DNS records automatically. Ensure proxied (orange-cloud) A, AAAA,
               or CNAME DNS records exist for your hostnames in Account A. Cloudflare Custom Domains do not support
@@ -211,24 +211,24 @@ export function ProxyOverviewPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Hostname</th>
                     <th className="py-2.5 px-4 font-medium">Action</th>
                     <th className="py-2.5 px-4 font-medium">State</th>
                     <th className="py-2.5 px-4 font-medium text-right">When</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {recentOperations.map((op) => (
-                    <tr key={op.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                      <td className="py-2.5 px-4 font-mono text-stone-900 dark:text-white">
+                    <tr key={op.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-2.5 px-4 font-mono text-zinc-950 dark:text-zinc-50">
                         {op.public_hostname || '—'}
                       </td>
-                      <td className="py-2.5 px-4 capitalize text-stone-600 dark:text-stone-300">{op.action}</td>
+                      <td className="py-2.5 px-4 capitalize text-zinc-600 dark:text-zinc-300">{op.action}</td>
                       <td className="py-2.5 px-4">
                         <StatusIndicator status={op.operation_status} />
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                         {formatRelativeTime(op.started_at)}
                       </td>
                     </tr>
@@ -259,7 +259,7 @@ export function ProxyOverviewPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Timestamp</th>
                     <th className="py-2.5 px-4 font-medium">Hostname</th>
                     <th className="py-2.5 px-4 font-medium">Path</th>
@@ -267,18 +267,18 @@ export function ProxyOverviewPanel({
                     <th className="py-2.5 px-4 font-medium">Category</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {recentErrors.map((err) => (
-                    <tr key={err.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <tr key={err.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                         {formatRelativeTime(err.created_at)}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-stone-900 dark:text-white">{err.public_hostname}</td>
-                      <td className="py-2.5 px-4 font-mono truncate max-w-[160px]">{err.request_path}</td>
+                      <td className="py-2.5 px-4 font-mono text-zinc-950 dark:text-zinc-50">{err.public_hostname}</td>
+                      <td className="py-2.5 px-4 font-mono truncate max-w-[160px] text-zinc-700 dark:text-zinc-300">{err.request_path}</td>
                       <td className="py-2.5 px-4 font-mono tabular-nums text-red-600 dark:text-red-400">
                         {err.response_status}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-stone-600 dark:text-stone-300">
+                      <td className="py-2.5 px-4 font-mono text-zinc-600 dark:text-zinc-300">
                         {err.error_category || 'HTTP_ERROR'}
                       </td>
                     </tr>

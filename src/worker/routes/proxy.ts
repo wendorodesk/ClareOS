@@ -8,7 +8,7 @@ import {
   validateCorsAllowOrigin,
 } from '../../proxy-worker/proxy-config';
 import { buildPrimaryProxyDeploymentManifest } from '../../proxy-worker/bundle-builder';
-import { CloudflareApiClient } from '../cloudflare-api';
+import { CloudflareApiClient, CloudflareApiException } from '../cloudflare-api';
 import { generateUuid, redactSecrets } from '../crypto';
 import {
   MAX_UPLOAD_BYTES,
@@ -467,7 +467,13 @@ proxyRoutes.delete('/api/proxy/routes/:id', authMiddleware(), requireVerifiedEma
   if (acct) {
     const token = await resolveAccountToken(c.env, acct);
     const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });
-    await cf.deleteWorkerRoute(token, routeRow.zone_id, routeRow.cf_route_id);
+    try {
+      await cf.deleteWorkerRoute(token, routeRow.zone_id, routeRow.cf_route_id);
+    } catch (err) {
+      if (!(err instanceof CloudflareApiException && err.status === 404)) {
+        throw err;
+      }
+    }
   }
 
   await c.env.DB.prepare(`DELETE FROM worker_proxy_routes WHERE id = ? AND organization_id = ?`)
@@ -525,7 +531,13 @@ proxyRoutes.delete(
 
     const token = await resolveAccountToken(c.env, acct);
     const cf = new CloudflareApiClient({ fetchFn: c.env.fetchImpl });
-    await cf.deleteWorkerRoute(token, zoneId, routeId);
+    try {
+      await cf.deleteWorkerRoute(token, zoneId, routeId);
+    } catch (err) {
+      if (!(err instanceof CloudflareApiException && err.status === 404)) {
+        throw err;
+      }
+    }
     await c.env.DB.prepare(
       `DELETE FROM worker_proxy_routes WHERE organization_id = ? AND zone_id = ? AND cf_route_id = ?`
     )

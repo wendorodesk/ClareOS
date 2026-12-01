@@ -27,15 +27,15 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Quick command palette"
-      className="fixed inset-0 z-50 bg-stone-950/65 backdrop-blur-[2px] flex items-start justify-center pt-[10vh] p-4"
+      className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-[2px] flex items-start justify-center pt-[10vh] p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-white dark:bg-[#16100c] border border-stone-200 dark:border-[#3d291d] rounded-2xl overflow-hidden shadow-popover"
+        className="w-full max-w-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-popover"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 border-b border-stone-200 dark:border-[#35241a] flex items-center gap-3">
-          <Search className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
+        <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-3">
+          <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
           <input
             type="text"
             autoFocus
@@ -58,20 +58,20 @@ export function CommandPalette({
               }
             }}
             placeholder="Search pages, settings, documentation, accounts, projects, or actions..."
-            className="w-full bg-transparent text-sm text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none"
+            className="w-full bg-transparent text-sm text-zinc-950 dark:text-zinc-50 placeholder:text-zinc-400 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
             aria-label="Close command palette"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="max-h-80 overflow-y-auto divide-y divide-stone-100 dark:divide-[#2a1d15]">
+        <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
           {entries.length === 0 ? (
-            <div className="py-10 text-center text-xs text-stone-500">
+            <div className="py-10 text-center text-xs text-zinc-500">
               No matching views, settings, docs, or actions found.
             </div>
           ) : (
@@ -85,17 +85,17 @@ export function CommandPalette({
                   onClick={entry.onSelect}
                   className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-4 text-xs transition-colors ${
                     selected
-                      ? 'bg-orange-50 dark:bg-orange-500/15 text-orange-900 dark:text-orange-100'
-                      : 'hover:bg-orange-50/50 dark:hover:bg-orange-500/10'
+                      ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50'
+                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-stone-900 dark:text-white truncate">{entry.title}</div>
-                    <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                    <div className="font-medium text-zinc-950 dark:text-zinc-50 truncate">{entry.title}</div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                       {entry.subtitle}
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-orange-100/80 dark:bg-orange-500/20 text-orange-800 dark:text-orange-300 whitespace-nowrap shrink-0">
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200/70 dark:border-zinc-700/70 whitespace-nowrap shrink-0">
                     {entry.category}
                   </span>
                 </button>
@@ -103,7 +103,7 @@ export function CommandPalette({
             })
           )}
         </div>
-        <div className="px-4 py-2 bg-stone-50 dark:bg-[#120c09] border-t border-stone-200 dark:border-[#35241a] flex items-center justify-between text-[11px] text-stone-500">
+        <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-950/60 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500">
           <span>Use arrow keys to navigate · Enter to open · Ctrl/Cmd+B toggles sidebar</span>
           <span>Esc to close</span>
         </div>

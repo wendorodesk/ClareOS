@@ -97,7 +97,7 @@ export function BrandWordmark({
     return (
       <div className={`inline-flex items-center gap-2.5 ${className}`}>
         <BrandMark size={fallbackMarkSize} />
-        <span className="font-bold text-xl tracking-tight text-stone-900 dark:text-white">Clare-OS</span>
+        <span className="font-bold text-xl tracking-tight text-zinc-950 dark:text-white">Clare-OS</span>
       </div>
     );
   }
@@ -117,7 +117,7 @@ export function BrandWordmark({
       ) : (
         <span className="inline-flex dark:hidden items-center gap-2">
           <BrandMark size={fallbackMarkSize} />
-          <span className="font-bold text-lg tracking-tight text-stone-900">Clare-OS</span>
+          <span className="font-bold text-lg tracking-tight text-zinc-950">Clare-OS</span>
         </span>
       )}
 

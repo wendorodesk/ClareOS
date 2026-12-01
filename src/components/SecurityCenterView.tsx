@@ -535,9 +535,9 @@ export function SecurityCenterView({
       {error && <FeedbackBanner variant="error" message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <MetricCard variant="rose" icon={ShieldAlert} label="Firewall Rules" value={firewallRules.length} />
-        <MetricCard variant="indigo" icon={Lock} label="Zero Trust Apps" value={accessApps.length} />
-        <MetricCard variant="amber" icon={KeyRound} label="Turnstile Widgets" value={widgets.length} />
+        <MetricCard variant="neutral" icon={ShieldAlert} label="Firewall Rules" value={firewallRules.length} />
+        <MetricCard variant="neutral" icon={Lock} label="Zero Trust Apps" value={accessApps.length} />
+        <MetricCard variant="neutral" icon={KeyRound} label="Turnstile Widgets" value={widgets.length} />
       </div>
 
       <Tabs variant="segmented" tabs={tabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Cloudflare security sections" />
@@ -555,8 +555,8 @@ export function SecurityCenterView({
           <Card padding="md" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-stone-900 dark:text-white">Zone WAF Custom Ruleset</h2>
-                <p className="text-stone-500 dark:text-stone-400">
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Zone WAF Custom Ruleset</h2>
+                <p className="text-zinc-500 dark:text-zinc-400">
                   Edit phase <span className="font-mono">http_request_firewall_custom</span> rules for the selected zone.
                 </p>
               </div>
@@ -594,7 +594,7 @@ export function SecurityCenterView({
           </Card>
 
           <Card padding="md" className="space-y-4">
-            <h2 className="text-sm font-semibold text-stone-900 dark:text-white">IP & Country Firewall Access Rules</h2>
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">IP & Country Firewall Access Rules</h2>
             {canManage && selectedZoneId && (
               <form onSubmit={handleAddFirewallRule} className="grid grid-cols-1 md:grid-cols-12 gap-2">
                 <Select
@@ -648,31 +648,31 @@ export function SecurityCenterView({
               </form>
             )}
 
-            <div className="overflow-x-auto border border-stone-200 dark:border-[#35241a] rounded-xl">
+            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                     <th className="py-2 px-3 font-medium">Mode</th>
                     <th className="py-2 px-3 font-medium">Target</th>
                     <th className="py-2 px-3 font-medium">Notes</th>
                     <th className="py-2 px-3 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {firewallRules.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-6 text-center text-stone-500 dark:text-stone-400">
+                      <td colSpan={4} className="py-6 text-center text-zinc-500 dark:text-zinc-400">
                         No IP/Country firewall rules returned for this zone.
                       </td>
                     </tr>
                   ) : (
                     firewallRules.map((r) => (
-                      <tr key={r.id}>
-                        <td className="py-2 px-3 font-mono font-medium text-stone-900 dark:text-white">{r.mode}</td>
-                        <td className="py-2 px-3 font-mono text-stone-700 dark:text-stone-300">
+                      <tr key={r.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                        <td className="py-2 px-3 font-mono font-medium text-zinc-950 dark:text-zinc-50">{r.mode}</td>
+                        <td className="py-2 px-3 font-mono text-zinc-700 dark:text-zinc-300">
                           {r.configuration?.target}: {r.configuration?.value}
                         </td>
-                        <td className="py-2 px-3 text-stone-500 dark:text-stone-400">{r.notes || '—'}</td>
+                        <td className="py-2 px-3 text-zinc-500 dark:text-zinc-400">{r.notes || '—'}</td>
                         <td className="py-2 px-3 text-right">
                           {canManage && (
                             <Button
@@ -694,16 +694,16 @@ export function SecurityCenterView({
           </Card>
 
           <Card padding="md" className="space-y-3">
-            <h2 className="text-sm font-semibold text-stone-900 dark:text-white">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
               Recent Zone Security Events ({securityEvents.length})
             </h2>
             {securityEvents.length === 0 ? (
-              <div className="text-stone-500 dark:text-stone-400">No recent WAF/firewall events in GraphQL telemetry.</div>
+              <div className="text-zinc-500 dark:text-zinc-400">No recent WAF/firewall events in GraphQL telemetry.</div>
             ) : (
-              <div className="overflow-x-auto border border-stone-200 dark:border-[#35241a] rounded-xl">
+              <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                       <th className="py-2 px-3 font-medium">Timestamp</th>
                       <th className="py-2 px-3 font-medium">Action</th>
                       <th className="py-2 px-3 font-medium">Client IP</th>
@@ -711,20 +711,20 @@ export function SecurityCenterView({
                       <th className="py-2 px-3 font-medium">Ray ID</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {securityEvents.map((ev, i) => (
-                      <tr key={`${ev.rayName || 'ev'}-${i}`}>
-                        <td className="py-2 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <tr key={`${ev.rayName || 'ev'}-${i}`} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                        <td className="py-2 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                           {ev.datetime ? formatDateTime(ev.datetime) : '—'}
                         </td>
-                        <td className="py-2 px-3 font-mono text-stone-900 dark:text-white">{ev.action || '—'}</td>
-                        <td className="py-2 px-3 font-mono text-stone-700 dark:text-stone-300">
+                        <td className="py-2 px-3 font-mono text-zinc-950 dark:text-zinc-50">{ev.action || '—'}</td>
+                        <td className="py-2 px-3 font-mono text-zinc-700 dark:text-zinc-300">
                           {ev.clientIP || '—'} ({ev.clientCountryName || '—'})
                         </td>
-                        <td className="py-2 px-3 font-mono text-stone-600 dark:text-stone-300 max-w-[240px] truncate">
+                        <td className="py-2 px-3 font-mono text-zinc-600 dark:text-zinc-300 max-w-[240px] truncate">
                           {ev.clientRequestHTTPMethodName} {ev.clientRequestPath}
                         </td>
-                        <td className="py-2 px-3 font-mono text-stone-500 dark:text-stone-400">{ev.rayName || '—'}</td>
+                        <td className="py-2 px-3 font-mono text-zinc-500 dark:text-zinc-400">{ev.rayName || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -737,10 +737,10 @@ export function SecurityCenterView({
         <div className="space-y-6 text-xs">
           <Card padding="md" className="space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-stone-900 dark:text-white">
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 Organization Zero Trust Access SSO Configuration
               </h2>
-              <p className="text-stone-500 dark:text-stone-400">
+              <p className="text-zinc-500 dark:text-zinc-400">
                 Verify signed <span className="font-mono">Cf-Access-Jwt-Assertion</span> headers against your Cloudflare Access team domain and AUD tag.
               </p>
             </div>
@@ -815,10 +815,10 @@ export function SecurityCenterView({
 
           <Card padding="md" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-stone-900 dark:text-white">
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 Cloudflare Access Applications ({accessApps.length})
               </h2>
-              <span className="text-stone-500 dark:text-stone-400">
+              <span className="text-zinc-500 dark:text-zinc-400">
                 Identity Providers connected: {accessIdps.length}
               </span>
             </div>
@@ -862,29 +862,29 @@ export function SecurityCenterView({
               </form>
             )}
 
-            <div className="overflow-x-auto border border-stone-200 dark:border-[#35241a] rounded-xl">
+            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                     <th className="py-2 px-3 font-medium">Name</th>
                     <th className="py-2 px-3 font-medium">Domain</th>
                     <th className="py-2 px-3 font-medium">Session</th>
                     <th className="py-2 px-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {accessApps.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-6 text-center text-stone-500 dark:text-stone-400">
+                      <td colSpan={4} className="py-6 text-center text-zinc-500 dark:text-zinc-400">
                         No Cloudflare Access applications found.
                       </td>
                     </tr>
                   ) : (
                     accessApps.map((app) => (
-                      <tr key={app.id}>
-                        <td className="py-2 px-3 font-medium text-stone-900 dark:text-white">{app.name}</td>
-                        <td className="py-2 px-3 font-mono text-stone-600 dark:text-stone-300">{app.domain}</td>
-                        <td className="py-2 px-3 font-mono text-stone-500 dark:text-stone-400">
+                      <tr key={app.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                        <td className="py-2 px-3 font-medium text-zinc-950 dark:text-zinc-50">{app.name}</td>
+                        <td className="py-2 px-3 font-mono text-zinc-600 dark:text-zinc-300">{app.domain}</td>
+                        <td className="py-2 px-3 font-mono text-zinc-500 dark:text-zinc-400">
                           {app.session_duration || '24h'}
                         </td>
                         <td className="py-2 px-3 text-right whitespace-nowrap">
@@ -915,8 +915,8 @@ export function SecurityCenterView({
       ) : (
         <Card padding="md" className="space-y-4 text-xs">
           <div>
-            <h2 className="text-sm font-semibold text-stone-900 dark:text-white">Cloudflare Turnstile Widgets</h2>
-            <p className="text-stone-500 dark:text-stone-400">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Cloudflare Turnstile Widgets</h2>
+            <p className="text-zinc-500 dark:text-zinc-400">
               Create and manage bot-protection Turnstile sitekeys across your allowed domains.
             </p>
           </div>
@@ -961,10 +961,10 @@ export function SecurityCenterView({
             </form>
           )}
 
-          <div className="overflow-x-auto border border-stone-200 dark:border-[#35241a] rounded-xl">
+          <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/75 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                   <th className="py-2 px-3 font-medium">Name</th>
                   <th className="py-2 px-3 font-medium">Sitekey</th>
                   <th className="py-2 px-3 font-medium">Mode</th>
@@ -972,18 +972,18 @@ export function SecurityCenterView({
                   <th className="py-2 px-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {widgets.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-stone-500 dark:text-stone-400">
+                    <td colSpan={5} className="py-6 text-center text-zinc-500 dark:text-zinc-400">
                       No Turnstile widgets configured on this account.
                     </td>
                   </tr>
                 ) : (
                   widgets.map((w) => (
-                    <tr key={w.sitekey}>
-                      <td className="py-2 px-3 font-medium text-stone-900 dark:text-white">{w.name}</td>
-                      <td className="py-2 px-3 font-mono text-stone-600 dark:text-stone-300">
+                    <tr key={w.sitekey} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                      <td className="py-2 px-3 font-medium text-zinc-950 dark:text-zinc-50">{w.name}</td>
+                      <td className="py-2 px-3 font-mono text-zinc-600 dark:text-zinc-300">
                         <div className="inline-flex items-center gap-1.5">
                           <span>{w.sitekey}</span>
                           <button
@@ -993,14 +993,14 @@ export function SecurityCenterView({
                               toast.info('Copied Turnstile sitekey.');
                             }}
                             aria-label={`Copy sitekey for ${w.name}`}
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                            className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                           >
                             <Copy className="w-3 h-3" />
                           </button>
                         </div>
                       </td>
                       <td className="py-2 px-3 font-mono">{w.mode}</td>
-                      <td className="py-2 px-3 font-mono text-stone-500 dark:text-stone-400">
+                      <td className="py-2 px-3 font-mono text-zinc-500 dark:text-zinc-400">
                         {(w.domains || []).join(', ')}
                       </td>
                       <td className="py-2 px-3 text-right">
@@ -1034,21 +1034,21 @@ export function SecurityCenterView({
       >
         {policyApp && (
           <div className="space-y-4 text-xs">
-            <div className="divide-y divide-stone-100 dark:divide-[#2a1d15] border border-stone-200 dark:border-[#35241a] rounded-xl">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 border border-zinc-200 dark:border-zinc-800 rounded-xl">
               {appPolicies.length === 0 ? (
-                <div className="p-4 text-stone-500 dark:text-stone-400">No policies attached to this application yet.</div>
+                <div className="p-4 text-zinc-500 dark:text-zinc-400">No policies attached to this application yet.</div>
               ) : (
                 appPolicies.map((p) => (
                   <div key={p.id} className="px-3 py-2 flex items-center justify-between">
-                    <span className="font-medium text-stone-900 dark:text-white">{p.name}</span>
+                    <span className="font-medium text-zinc-950 dark:text-zinc-50">{p.name}</span>
                     <StatusIndicator status={p.decision} />
                   </div>
                 ))
               )}
             </div>
             {canManage && (
-              <form onSubmit={handleCreateAppPolicy} className="space-y-3 border-t border-stone-200 dark:border-[#35241a] pt-3">
-                <div className="font-semibold text-stone-900 dark:text-white">Add Email-Domain Policy</div>
+              <form onSubmit={handleCreateAppPolicy} className="space-y-3 border-t border-zinc-200 dark:border-zinc-800 pt-3">
+                <div className="font-semibold text-zinc-950 dark:text-zinc-50">Add Email-Domain Policy</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <Input
                     type="text"

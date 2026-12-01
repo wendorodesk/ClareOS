@@ -224,7 +224,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
             title="Provision Member Directly"
             description="Create a new user inside this organization with an initial password and role."
             icon={UserPlus}
-            variant="orange"
+            variant="neutral"
           >
             <form onSubmit={handleAddDirect} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -264,7 +264,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide initial password' : 'Show initial password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                     >
                       {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
@@ -294,7 +294,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
             title="Issue Invitation Token"
             description="Generate a single-use token so an existing ClareOS user can join this workspace."
             icon={Mail}
-            variant="indigo"
+            variant="neutral"
           >
             <form onSubmit={handleCreateInvitation} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -348,7 +348,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
 
       <Card variant="compact" padding="sm">
         <form onSubmit={handleAcceptInvitation} className="flex flex-wrap items-center gap-3 text-xs">
-          <label htmlFor={`${baseId}-accept-inv`} className="font-medium text-stone-700 dark:text-stone-300">
+          <label htmlFor={`${baseId}-accept-inv`} className="font-medium text-zinc-700 dark:text-zinc-300">
             Accept Organization Invite:
           </label>
           <Input
@@ -385,7 +385,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Member</th>
                   <th className="py-2.5 px-4 font-medium">Role</th>
                   <th className="hidden lg:table-cell py-2.5 px-4 font-medium">Security</th>
@@ -393,13 +393,13 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
                   <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {members.map((m) => (
-                  <tr key={m.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors">
+                  <tr key={m.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                     <td className="py-3 px-4 min-w-0">
-                      <div className="font-medium text-stone-900 dark:text-white truncate">{m.full_name}</div>
-                      <div className="text-stone-500 dark:text-stone-400 truncate">{m.email}</div>
-                      <div className="lg:hidden text-[11px] text-stone-400 mt-0.5">
+                      <div className="font-medium text-zinc-950 dark:text-zinc-50 truncate">{m.full_name}</div>
+                      <div className="text-zinc-500 dark:text-zinc-400 truncate">{m.email}</div>
+                      <div className="lg:hidden text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
                         {m.mfa_enabled === 1 ? 'TOTP Enforced' : 'Password/Passkey'}
                       </div>
                     </td>
@@ -419,14 +419,14 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
                           {currentUser.role === 'super_admin' && <option value="super_admin">super_admin</option>}
                         </Select>
                       ) : (
-                        <span className="font-mono text-stone-800 dark:text-stone-200">{m.role}</span>
+                        <span className="font-mono text-zinc-800 dark:text-zinc-200">{m.role}</span>
                       )}
                     </td>
-                    <td className="hidden lg:table-cell py-3 px-4 text-stone-500 dark:text-stone-400">
+                    <td className="hidden lg:table-cell py-3 px-4 text-zinc-500 dark:text-zinc-400">
                       {m.mfa_enabled === 1 ? 'TOTP Enforced' : 'Password/Passkey'} ·{' '}
                       <span className="font-mono tabular-nums">{Object.keys(m.customPermissions || {}).length}</span> custom overrides
                     </td>
-                    <td className="hidden md:table-cell py-3 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden md:table-cell py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatDateTime(m.last_login_at)}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -459,13 +459,13 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
 
       {invitations.length > 0 && (
         <SectionCard title="Pending & Recent Invitations" icon={Mail}>
-          <div className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
             {invitations.map((inv) => (
               <div key={inv.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-medium text-stone-900 dark:text-white">{inv.email}</span> ·{' '}
-                  <span className="font-mono text-stone-700 dark:text-stone-300">{inv.role}</span> ·{' '}
-                  <span className="text-stone-500 dark:text-stone-400">
+                  <span className="font-medium text-zinc-950 dark:text-zinc-50">{inv.email}</span> ·{' '}
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300">{inv.role}</span> ·{' '}
+                  <span className="text-zinc-500 dark:text-zinc-400">
                     {inv.accepted_at ? 'Accepted' : `Expires ${formatDateTime(inv.expires_at)}`}
                   </span>
                 </div>
@@ -510,9 +510,9 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
               return (
                 <div
                   key={perm}
-                  className="p-2.5 rounded-lg border border-stone-200 dark:border-[#35241a] flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2"
                 >
-                  <span className="font-mono text-[11px] text-stone-800 dark:text-stone-200 truncate">{perm}</span>
+                  <span className="font-mono text-[11px] text-zinc-800 dark:text-zinc-200 truncate">{perm}</span>
                   <Select
                     compact
                     aria-label={`Override ${perm} permission`}
@@ -526,7 +526,7 @@ export function TeamView({ currentUser, onOpenDoc }: TeamViewProps) {
                       );
                     }}
                     className={`w-auto font-mono text-[11px] ${
-                      effective ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-500 dark:text-stone-400'
+                      effective ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
                     <option value="default">Default ({roleDefault ? 'allow' : 'deny'})</option>

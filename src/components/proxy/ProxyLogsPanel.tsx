@@ -38,22 +38,22 @@ export function ProxyLogsPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Hostname</th>
                     <th className="py-2.5 px-4 font-medium text-right">Requests</th>
                     <th className="py-2.5 px-4 font-medium text-right">Errors</th>
                     <th className="py-2.5 px-4 font-medium text-right">Avg Latency</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {metricsByHostname.map((m) => (
-                    <tr key={m.public_hostname} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
+                    <tr key={m.public_hostname} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                       <td className="py-2.5 px-4 font-mono">{m.public_hostname}</td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums">{m.totalRequests}</td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums text-red-600 dark:text-red-400">
                         {m.failedRequests}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {m.avgLatencyMs ?? 0}ms
                       </td>
                     </tr>
@@ -67,22 +67,22 @@ export function ProxyLogsPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                     <th className="py-2.5 px-4 font-medium">Upstream Worker Hostname</th>
                     <th className="py-2.5 px-4 font-medium text-right">Requests</th>
                     <th className="py-2.5 px-4 font-medium text-right">Errors</th>
                     <th className="py-2.5 px-4 font-medium text-right">Avg Latency</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                   {metricsByUpstream.map((m) => (
-                    <tr key={m.upstream_hostname} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
+                    <tr key={m.upstream_hostname} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
                       <td className="py-2.5 px-4 font-mono truncate max-w-[260px]">{m.upstream_hostname}</td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums">{m.totalRequests}</td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums text-red-600 dark:text-red-400">
                         {m.failedRequests}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {m.avgLatencyMs ?? 0}ms
                       </td>
                     </tr>
@@ -97,7 +97,7 @@ export function ProxyLogsPanel({
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-64">
           <Search
-            className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <Input
@@ -168,7 +168,7 @@ export function ProxyLogsPanel({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] text-stone-500 dark:text-stone-400 bg-orange-50/50 dark:bg-[#120c09]">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 bg-zinc-50/80 dark:bg-zinc-950/60">
                   <th className="py-2.5 px-4 font-medium">Timestamp</th>
                   <th className="py-2.5 px-4 font-medium">Request ID</th>
                   <th className="py-2.5 px-4 font-medium">Public Hostname</th>
@@ -179,21 +179,21 @@ export function ProxyLogsPanel({
                   <th className="py-2.5 px-4 font-medium">Error Category</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {visibleLogs.map((l) => (
-                  <tr key={l.id} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                  <tr key={l.id} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatRelativeTime(l.created_at)}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                    <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                       {l.correlation_id.slice(0, 12)}
                     </td>
                     <td className="py-2.5 px-4 font-mono">{l.public_hostname}</td>
                     <td className="py-2.5 px-4 font-mono">
                       <span className="font-semibold mr-1.5">{l.http_method}</span>
-                      <span className="text-stone-600 dark:text-stone-300">{l.request_path}</span>
+                      <span className="text-zinc-600 dark:text-zinc-300">{l.request_path}</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-stone-500 dark:text-stone-400">
+                    <td className="py-2.5 px-4 font-mono text-zinc-500 dark:text-zinc-400">
                       {l.upstream_hostname || '—'}
                     </td>
                     <td
@@ -205,10 +205,10 @@ export function ProxyLogsPanel({
                     >
                       {l.response_status}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {l.latency_ms}ms
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-stone-600 dark:text-stone-300">
+                    <td className="py-2.5 px-4 font-mono text-zinc-600 dark:text-zinc-300">
                       {l.error_category || '—'}
                     </td>
                   </tr>

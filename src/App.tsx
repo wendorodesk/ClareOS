@@ -880,8 +880,8 @@ function AppShell() {
         <div className="flex flex-col items-center gap-4 text-center">
           <BrandMark size="xl" />
           <div className="space-y-1">
-            <div className="text-sm font-semibold text-stone-900 dark:text-white">ClareOS</div>
-            <div className="flex items-center justify-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+            <div className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">ClareOS</div>
+            <div className="flex items-center justify-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-600 dark:text-orange-400" aria-hidden="true" />
               <span>Loading workspace...</span>
             </div>
@@ -928,7 +928,7 @@ function AppShell() {
   const isSidebarHidden = sidebarMode === 'hidden';
 
   return (
-    <div className="min-h-screen text-stone-900 dark:text-stone-100 flex overflow-x-clip max-w-full">
+    <div className="min-h-screen text-zinc-900 dark:text-zinc-100 flex overflow-x-clip max-w-full">
       <WorkspaceSidebar
         user={user}
         organizations={organizations}
@@ -968,14 +968,14 @@ function AppShell() {
 
       {/* Floating Desktop Restore Controls when Sidebar is Hidden */}
       {isSidebarHidden && (
-        <div className="hidden lg:inline-flex fixed bottom-4 left-4 z-30 items-center gap-1.5 p-1.5 rounded-xl border border-orange-200/90 dark:border-orange-500/30 bg-white/95 dark:bg-[#16100c]/95 backdrop-blur-md shadow-popover">
+        <div className="hidden lg:inline-flex fixed bottom-4 left-4 z-30 items-center gap-1.5 p-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shadow-popover">
           <button
             type="button"
             onClick={() => updateSidebarMode('expanded')}
             aria-label="Show sidebar"
-            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 hover:from-orange-600 hover:via-orange-500 hover:to-amber-500 text-xs font-medium text-white transition-colors whitespace-nowrap shadow-nav-glow"
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-zinc-200 text-xs font-medium text-white dark:text-zinc-900 transition-colors whitespace-nowrap"
           >
-            <PanelLeftOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <PanelLeftOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Sidebar</span>
           </button>
           <button
@@ -986,9 +986,9 @@ function AppShell() {
               setPaletteActiveIdx(0);
             }}
             aria-label="Open Command Palette"
-            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200/90 dark:border-[#3d291d] text-stone-600 dark:text-stone-300 hover:bg-orange-50/70 dark:hover:bg-orange-500/15 transition-colors"
+            className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
           >
-            <Search className="w-4 h-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+            <Search className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -997,7 +997,7 @@ function AppShell() {
               refreshNotifications();
             }}
             aria-label="Notifications"
-            className="relative min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200/90 dark:border-[#3d291d] text-stone-600 dark:text-stone-300 hover:bg-orange-50/70 dark:hover:bg-orange-500/15 transition-colors"
+            className="relative min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
           >
             <Bell className="w-4 h-4" aria-hidden="true" />
             {activeNotifications.length > 0 && (

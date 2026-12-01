@@ -289,7 +289,7 @@ export function OverviewView({
                   type="button"
                   onClick={onDismissOnboarding}
                   aria-label="Dismiss setup checklist"
-                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#261a13] transition-colors"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -298,9 +298,9 @@ export function OverviewView({
           }
         >
           <div className="space-y-4">
-            <div className="h-2 rounded-full bg-stone-200/80 dark:bg-[#2a1c13] overflow-hidden">
+            <div className="h-1.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 dark:from-orange-500 dark:via-orange-400 dark:to-amber-400 transition-all duration-300"
+                className="h-full rounded-full bg-orange-600 dark:bg-orange-500 transition-all duration-300"
                 style={{ width: `${Math.max(onboardingProgressPct, 4)}%` }}
               />
             </div>
@@ -311,8 +311,8 @@ export function OverviewView({
                   key={step.id}
                   className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 transition-colors ${
                     step.completed
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200/90 dark:border-emerald-800/60'
-                      : 'bg-white/90 dark:bg-[#140d09]/90 border-stone-200/90 dark:border-[#35241a]'
+                      ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/50'
+                      : 'bg-zinc-50/60 dark:bg-zinc-950/50 border-zinc-200/90 dark:border-zinc-800'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -320,13 +320,13 @@ export function OverviewView({
                       {step.completed ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                       ) : (
-                        <Circle className="w-4 h-4 text-orange-500 dark:text-orange-400 shrink-0 mt-0.5" />
+                        <Circle className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
                       )}
-                      <span className="text-xs font-semibold text-stone-900 dark:text-white leading-snug">
+                      <span className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 leading-snug">
                         {step.title}
                       </span>
                     </div>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
                       {step.description}
                     </p>
                   </div>
@@ -338,7 +338,7 @@ export function OverviewView({
                       className={`text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                         step.completed
                           ? 'text-emerald-700 dark:text-emerald-300 hover:underline'
-                          : 'text-orange-700 dark:text-orange-400 hover:underline'
+                          : 'text-orange-600 dark:text-orange-400 hover:underline'
                       }`}
                     >
                       <span>{step.completed ? 'Review' : step.ctaLabel}</span>
@@ -348,7 +348,7 @@ export function OverviewView({
                       <button
                         type="button"
                         onClick={() => onOpenDoc(step.docPath)}
-                        className="text-[11px] text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white"
+                        className="text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
                       >
                         Guide
                       </button>
@@ -370,7 +370,7 @@ export function OverviewView({
       ) : (
         <div className="space-y-5">
           <div className="space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
               Infrastructure &amp; Inventory
             </h2>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -410,7 +410,7 @@ export function OverviewView({
           </div>
 
           <div className="space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
               Deployment Pipeline
             </h2>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -510,12 +510,12 @@ export function OverviewView({
       {/* Quick Actions & Workspace Posture */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         <div className="xl:col-span-8 space-y-2.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
             Quick Actions
           </h2>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
             <Card
-              variant="orange"
+              variant="neutral"
               padding="sm"
               onClick={() => onNavigate('accounts')}
               className="flex flex-col justify-between gap-3"
@@ -524,59 +524,59 @@ export function OverviewView({
                 <Cloud className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-stone-900 dark:text-white">Connect Account</div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Connect Account</div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
                   Add API token or OAuth credential
                 </p>
               </div>
             </Card>
 
             <Card
-              variant="amber"
+              variant="neutral"
               padding="sm"
               onClick={() => onNavigate('projects')}
               className="flex flex-col justify-between gap-3"
             >
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.amber}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.neutral}`}>
                 <Code2 className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-stone-900 dark:text-white">Projects &amp; IDE</div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Projects &amp; IDE</div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
                   Edit modules, bindings &amp; secrets
                 </p>
               </div>
             </Card>
 
             <Card
-              variant="teal"
+              variant="neutral"
               padding="sm"
               onClick={() => onNavigate('proxy')}
               className="flex flex-col justify-between gap-3"
             >
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.teal}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.neutral}`}>
                 <Globe className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-stone-900 dark:text-white">Worker Proxy</div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Worker Proxy</div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
                   Configure gateway hostnames &amp; SSL
                 </p>
               </div>
             </Card>
 
             <Card
-              variant="violet"
+              variant="neutral"
               padding="sm"
               onClick={() => (onOpenDoc ? onOpenDoc('getting-started/dashboard-tour.md') : onNavigate('docs'))}
               className="flex flex-col justify-between gap-3"
             >
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.violet}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.neutral}`}>
                 <BookOpen className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-stone-900 dark:text-white">Dashboard Guide</div>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">Dashboard Guide</div>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
                   Explore workflows &amp; settings docs
                 </p>
               </div>
@@ -585,16 +585,16 @@ export function OverviewView({
         </div>
 
         <div className="xl:col-span-4 flex flex-col justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-2.5">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2.5">
             Workspace Posture
           </h2>
           <Card variant="neutral" padding="md" className="flex-1 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${ICON_BADGE_CLASSES.emerald}`}>
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span className={`w-7 h-7 rounded-md flex items-center justify-center ${ICON_BADGE_CLASSES.emerald}`}>
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 </span>
-                <span className="text-xs font-semibold text-stone-900 dark:text-white">
+                <span className="text-xs font-semibold text-zinc-950 dark:text-zinc-50">
                   Operational Health
                 </span>
               </div>
@@ -603,30 +603,30 @@ export function OverviewView({
 
             <div className="space-y-3 text-xs">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
+                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300">
                   <span>Account Connectivity</span>
                   <span className="font-mono tabular-nums font-medium">
                     {accountHealthPct !== null ? `${accountHealthPct}%` : '—'}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-stone-100 dark:bg-[#2a1c13] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
                     style={{ width: `${accountHealthPct ?? 0}%` }}
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
+                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300">
                   <span>Deployment Reliability</span>
                   <span className="font-mono tabular-nums font-medium">
                     {deployPassPct !== null ? `${deployPassPct}%` : '—'}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-stone-100 dark:bg-[#2a1c13] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 transition-all duration-300"
+                    className="h-full rounded-full bg-orange-600 dark:bg-orange-500 transition-all duration-300"
                     style={{ width: `${deployPassPct ?? 0}%` }}
                   />
                 </div>
@@ -646,7 +646,7 @@ export function OverviewView({
             variant="primary"
           >
             {favorites.length === 0 ? (
-              <p className="text-xs text-stone-500 dark:text-stone-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Pin any navigation page from the sidebar or Documentation guide to keep your most-used tools one click away.
               </p>
             ) : (
@@ -654,14 +654,14 @@ export function OverviewView({
                 {favorites.map((item) => (
                   <div
                     key={item.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-orange-200/80 dark:border-orange-800/60 bg-white/85 dark:bg-[#140d09]/90 px-2.5 py-1.5 text-xs"
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 px-2.5 py-1.5 text-xs"
                   >
                     <button
                       type="button"
                       onClick={() =>
                         item.docPath && onOpenDoc ? onOpenDoc(item.docPath) : onNavigate(item.targetTab)
                       }
-                      className="font-medium text-stone-800 dark:text-stone-100 hover:text-orange-700 dark:hover:text-orange-300"
+                      className="font-medium text-zinc-800 dark:text-zinc-100 hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
                     >
                       {item.label}
                     </button>
@@ -670,7 +670,7 @@ export function OverviewView({
                         type="button"
                         onClick={() => onToggleFavorite(item)}
                         aria-label={`Remove ${item.label} from favorites`}
-                        className="p-0.5 text-amber-500 hover:text-stone-400"
+                        className="p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -685,10 +685,10 @@ export function OverviewView({
             title="Recently Viewed"
             description="Resume where you left off across views and guides"
             icon={Clock}
-            variant="violet"
+            variant="neutral"
           >
             {recentItems.length === 0 ? (
-              <p className="text-xs text-stone-500 dark:text-stone-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Views, projects, and documentation guides you open appear here automatically.
               </p>
             ) : (
@@ -700,10 +700,10 @@ export function OverviewView({
                     onClick={() =>
                       item.docPath && onOpenDoc ? onOpenDoc(item.docPath) : onNavigate(item.targetTab)
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-[#3d291d] bg-white/85 dark:bg-[#140d09]/90 px-2.5 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-orange-400/70 hover:text-orange-800 dark:hover:border-orange-400/60 dark:hover:text-orange-300 transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-950 dark:hover:text-white transition-colors"
                   >
                     <span>{item.label}</span>
-                    <span className="text-[10px] font-mono text-stone-400 dark:text-stone-500">
+                    <span className="text-[10px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500">
                       {formatRelativeTime(new Date(item.timestamp).toISOString())}
                     </span>
                   </button>
@@ -719,7 +719,7 @@ export function OverviewView({
         title="Documentation & Help Center"
         description="Learn ClareOS architecture, configure settings safely, follow step-by-step tutorials, and diagnose issues."
         icon={BookOpen}
-        variant="amber"
+        variant="neutral"
         actions={
           <Button
             variant="outline"
@@ -737,20 +737,20 @@ export function OverviewView({
             const variant = cat.accent as CardVariant;
             const docFavId = `doc:${cat.docPath}`;
             return (
-              <Card key={cat.id} variant={variant} padding="sm" className="flex flex-col justify-between gap-3">
+              <Card key={cat.id} variant="compact" padding="sm" className="flex flex-col justify-between gap-3">
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
+                        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
                         aria-hidden="true"
                       >
-                        <Icon className="w-4 h-4" />
+                        <Icon className="w-3.5 h-3.5" />
                       </span>
                       <button
                         type="button"
                         onClick={() => (onOpenDoc ? onOpenDoc(cat.docPath) : onNavigate('docs'))}
-                        className="text-left text-xs font-semibold text-stone-900 dark:text-white hover:text-orange-700 dark:hover:text-orange-300 transition-colors leading-snug"
+                        className="text-left text-xs font-semibold text-zinc-950 dark:text-zinc-50 hover:text-orange-600 dark:hover:text-orange-400 transition-colors leading-snug"
                       >
                         {cat.title}
                       </button>
@@ -770,26 +770,26 @@ export function OverviewView({
                         }
                         className={`p-1 rounded transition-colors shrink-0 ${
                           isPinned(docFavId)
-                            ? 'text-amber-500'
-                            : 'text-stone-400 hover:text-amber-500'
+                            ? 'text-orange-500'
+                            : 'text-zinc-400 hover:text-orange-500'
                         }`}
                       >
                         <Star className={`w-3.5 h-3.5 ${isPinned(docFavId) ? 'fill-current' : ''}`} />
                       </button>
                     )}
                   </div>
-                  <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     {cat.description}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-200/70 dark:border-[#35241a]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-200/75 dark:border-zinc-800">
                   {cat.highlights.map((hl) => (
                     <button
                       key={hl.docPath}
                       type="button"
                       onClick={() => (onOpenDoc ? onOpenDoc(hl.docPath, hl.anchor ?? null) : onNavigate('docs'))}
-                      className="text-[11px] font-medium px-2 py-1 rounded-md bg-white/85 dark:bg-[#140d09]/90 border border-stone-200/80 dark:border-[#3d291d] text-stone-700 dark:text-stone-200 hover:border-orange-400 hover:text-orange-800 dark:hover:border-orange-400 dark:hover:text-orange-300 transition-colors"
+                      className="text-[11px] font-medium px-2 py-1 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-950 dark:hover:text-white transition-colors"
                     >
                       {hl.label}
                     </button>
@@ -812,7 +812,7 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => onNavigate('accounts')}
-            className="text-xs font-semibold text-orange-700 dark:text-orange-400 hover:underline whitespace-nowrap shrink-0"
+            className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap shrink-0"
           >
             Manage Accounts
           </button>
@@ -833,7 +833,7 @@ export function OverviewView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]/80 text-xs font-medium text-stone-500 dark:text-stone-400">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <th className="py-2.5 px-3 sm:py-3 sm:px-4">Account Name</th>
                   <th className="hidden lg:table-cell py-3 px-4">Account ID</th>
                   <th className="hidden md:table-cell py-3 px-4">Auth Type</th>
@@ -842,34 +842,34 @@ export function OverviewView({
                   <th className="py-2.5 px-3 sm:py-3 sm:px-4 text-right">Workers</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
                 {accounts.slice(0, 8).map((acct) => (
                   <tr
                     key={acct.id}
                     onClick={() => onNavigate('accounts')}
-                    className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors cursor-pointer"
+                    className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer"
                   >
                     <td className="py-2.5 px-3 sm:py-3 sm:px-4 min-w-0">
-                      <div className="font-semibold text-stone-900 dark:text-white truncate">
+                      <div className="font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                         {acct.alias ? `${acct.alias} · ${acct.accountName}` : acct.accountName}
                       </div>
-                      <div className="md:hidden text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                      <div className="md:hidden text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                         {acct.authType === 'api_token' ? 'API Token' : 'OAuth 2.0'} · {formatRelativeTime(acct.lastSyncedAt)}
                       </div>
                     </td>
-                    <td className="hidden lg:table-cell py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden lg:table-cell py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {acct.cfAccountId}
                     </td>
-                    <td className="hidden md:table-cell py-3 px-4 text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                    <td className="hidden md:table-cell py-3 px-4 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
                       {acct.authType === 'api_token' ? 'API Token' : 'OAuth 2.0'}
                     </td>
                     <td className="py-2.5 px-3 sm:py-3 sm:px-4">
                       <StatusIndicator status={acct.status} />
                     </td>
-                    <td className="hidden sm:table-cell py-3 px-4 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden sm:table-cell py-3 px-4 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatRelativeTime(acct.lastSyncedAt)}
                     </td>
-                    <td className="py-2.5 px-3 sm:py-3 sm:px-4 text-right font-mono tabular-nums font-semibold text-stone-900 dark:text-white">
+                    <td className="py-2.5 px-3 sm:py-3 sm:px-4 text-right font-mono tabular-nums font-semibold text-zinc-950 dark:text-zinc-50">
                       {acct.workerCount}
                     </td>
                   </tr>
@@ -891,7 +891,7 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => onNavigate('history')}
-            className="text-xs font-semibold text-orange-700 dark:text-orange-400 hover:underline whitespace-nowrap shrink-0"
+            className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap shrink-0"
           >
             View History
           </button>
@@ -912,7 +912,7 @@ export function OverviewView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]/80 text-xs font-medium text-stone-500 dark:text-stone-400">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <th className="py-2.5 px-3 sm:py-3 sm:px-4">Project / Script</th>
                   <th className="hidden md:table-cell py-3 px-4">Target Account</th>
                   <th className="hidden lg:table-cell py-3 px-4">Mode</th>
@@ -921,37 +921,37 @@ export function OverviewView({
                   <th className="hidden sm:table-cell py-3 px-4 text-right">Queued</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15] text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
                 {deployments.slice(0, 8).map((job) => (
                   <tr
                     key={job.id}
                     onClick={() => onNavigate('deployments')}
-                    className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60 transition-colors cursor-pointer"
+                    className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer"
                   >
                     <td className="py-2.5 px-3 sm:py-3 sm:px-4 min-w-0">
-                      <div className="font-semibold text-stone-900 dark:text-white truncate">
+                      <div className="font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                         {job.target_script_name}
                       </div>
-                      <div className="text-stone-500 dark:text-stone-400 truncate">
+                      <div className="text-zinc-500 dark:text-zinc-400 truncate">
                         {job.project_name} · {job.environment_name}
                       </div>
-                      <div className="md:hidden text-[11px] font-mono text-stone-400 dark:text-stone-500 mt-0.5 truncate">
+                      <div className="md:hidden text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-0.5 truncate">
                         {job.account_name} · {formatRelativeTime(job.created_at)}
                       </div>
                     </td>
-                    <td className="hidden md:table-cell py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">
+                    <td className="hidden md:table-cell py-3 px-4 text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
                       {job.account_name}
                     </td>
-                    <td className="hidden lg:table-cell py-3 px-4 font-mono text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden lg:table-cell py-3 px-4 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {job.mode}
                     </td>
                     <td className="py-2.5 px-3 sm:py-3 sm:px-4">
                       <StatusIndicator status={job.status} />
                     </td>
-                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {job.duration_ms ? `${job.duration_ms} ms` : '—'}
                     </td>
-                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="hidden sm:table-cell py-3 px-4 text-right font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatRelativeTime(job.created_at)}
                     </td>
                   </tr>

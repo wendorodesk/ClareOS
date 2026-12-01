@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Activity, FileText, Layers, Plus, RefreshCw, Shield } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type {
@@ -160,6 +160,7 @@ export function WorkerProxyView({ accounts, userRole, onOpenDoc }: WorkerProxyVi
   const [editGwCorsOrigin, setEditGwCorsOrigin] = useState('*');
   const [editGwIpAllowlist, setEditGwIpAllowlist] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const pendingEditAccountSyncRef = useRef(false);
 
   const loadMappingDetails = useCallback(async (mappingId: string) => {
     setLoadingDetails(true);
@@ -179,6 +180,7 @@ export function WorkerProxyView({ accounts, userRole, onOpenDoc }: WorkerProxyVi
       setDetailOperations(details.operations);
       setDetailHealthChecks(details.healthChecks);
       setDetailMetrics(details.metrics);
+      pendingEditAccountSyncRef.current = false;
       setEditHostname(details.mapping.public_hostname);
       setEditSecondaryAccountId(details.mapping.secondary_cloudflare_account_id);
       setEditSecondaryScriptName(details.mapping.secondary_worker_script_name);
@@ -314,10 +316,40 @@ export function WorkerProxyView({ accounts, userRole, onOpenDoc }: WorkerProxyVi
       setEditSecondaryWorkers([]);
       return;
     }
+    let cancelled = false;
     apiFetch<{ workers: SecondaryWorkerChoice[] }>(`/api/proxy/accounts/${editSecondaryAccountId}/workers`)
-      .then((res) => setEditSecondaryWorkers(res.workers))
-      .catch(() => setEditSecondaryWorkers([]));
+      .then((res) => {
+        if (cancelled) return;
+        setEditSecondaryWorkers(res.workers);
+        if (pendingEditAccountSyncRef.current) {
+          pendingEditAccountSyncRef.current = false;
+          const first = res.workers[0];
+          if (first) {
+            setEditSecondaryScriptName(first.scriptName);
+            if (first.workersDevUrl) {
+              setEditUpstream(first.workersDevUrl);
+              setEditUseCustomOrigin(false);
+            }
+          } else {
+            setEditSecondaryScriptName('');
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          pendingEditAccountSyncRef.current = false;
+          setEditSecondaryWorkers([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [editSecondaryAccountId, subTab]);
+
+  const handleEditSecondaryAccountChange = (nextAccountId: string) => {
+    pendingEditAccountSyncRef.current = true;
+    setEditSecondaryAccountId(nextAccountId);
+  };
 
   const inspectWorkerUrl = async (accountId: string, scriptName: string) => {
     if (!accountId || !scriptName) {
@@ -864,7 +896,7 @@ export function WorkerProxyView({ accounts, userRole, onOpenDoc }: WorkerProxyVi
           editHostname={editHostname}
           onEditHostnameChange={setEditHostname}
           editSecondaryAccountId={editSecondaryAccountId}
-          onEditSecondaryAccountIdChange={setEditSecondaryAccountId}
+          onEditSecondaryAccountIdChange={handleEditSecondaryAccountChange}
           editSecondaryWorkers={editSecondaryWorkers}
           editSecondaryScriptName={editSecondaryScriptName}
           onEditSecondaryScriptNameChange={setEditSecondaryScriptName}

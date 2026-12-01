@@ -23,19 +23,19 @@ export function SortHeader<T extends string>({
     <button
       type="button"
       onClick={() => onSort(field)}
-      className={`inline-flex items-center gap-1 font-medium transition-colors hover:text-orange-700 dark:hover:text-orange-200 ${
+      className={`inline-flex items-center gap-1 font-medium transition-colors hover:text-zinc-900 dark:hover:text-zinc-100 ${
         align === 'right' ? 'flex-row-reverse' : ''
-      } ${active ? 'text-orange-700 dark:text-orange-300' : 'text-stone-500 dark:text-stone-400'}`}
+      } ${active ? 'text-zinc-950 dark:text-zinc-50' : 'text-zinc-500 dark:text-zinc-400'}`}
     >
       <span>{label}</span>
       {active ? (
         direction === 'asc' ? (
-          <ArrowUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <ArrowUp className="w-3 h-3 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
         ) : (
-          <ArrowDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <ArrowDown className="w-3 h-3 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
         )
       ) : (
-        <ArrowUpDown className="w-3 h-3 shrink-0 opacity-55" aria-hidden="true" />
+        <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" aria-hidden="true" />
       )}
     </button>
   );
@@ -63,8 +63,8 @@ export function TablePagination({
   const end = Math.min(totalItems, page * pageSize);
 
   return (
-    <div className="px-4 py-3 border-t border-stone-200/80 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-      <div className="font-mono tabular-nums text-stone-500 dark:text-stone-400">
+    <div className="px-4 py-3 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
         Showing {start}–{end} of {totalItems} {itemLabel}
       </div>
       <div className="flex items-center gap-2">
@@ -77,7 +77,7 @@ export function TablePagination({
           <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Previous</span>
         </Button>
-        <span className="font-mono tabular-nums text-stone-600 dark:text-stone-300 px-1.5">
+        <span className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300 px-1.5">
           Page {page} / {totalPages}
         </span>
         <Button

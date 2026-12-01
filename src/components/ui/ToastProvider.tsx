@@ -66,10 +66,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role={item.variant === 'error' ? 'alert' : 'status'}
             className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 shadow-popover text-sm backdrop-blur-sm transition-opacity ${
               item.variant === 'success'
-                ? 'border-emerald-200 dark:border-emerald-900/70 bg-white/95 dark:bg-[#16100c]/95 text-emerald-800 dark:text-emerald-300'
+                ? 'border-emerald-200 dark:border-emerald-800/70 bg-white/95 dark:bg-zinc-900/95 text-emerald-800 dark:text-emerald-300'
                 : item.variant === 'error'
-                  ? 'border-red-200 dark:border-red-900/70 bg-white/95 dark:bg-[#16100c]/95 text-red-800 dark:text-red-300'
-                  : 'border-orange-200/90 dark:border-[#3d291d] bg-white/95 dark:bg-[#16100c]/95 text-stone-800 dark:text-stone-200'
+                  ? 'border-red-200 dark:border-red-800/70 bg-white/95 dark:bg-zinc-900/95 text-red-800 dark:text-red-300'
+                  : 'border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 text-zinc-800 dark:text-zinc-200'
             }`}
           >
             {item.variant === 'success' ? (

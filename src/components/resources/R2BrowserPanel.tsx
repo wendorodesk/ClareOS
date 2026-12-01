@@ -62,7 +62,7 @@ export function R2BrowserPanel({
             Search
           </Button>
           {canWrite && (
-            <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white font-medium cursor-pointer hover:from-orange-600 hover:via-orange-500 hover:to-amber-500 transition-all shadow-sm whitespace-nowrap">
+            <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-medium cursor-pointer transition-colors shadow-xs whitespace-nowrap">
               <Upload className="w-3.5 h-3.5" />
               <span>Upload File</span>
               <input type="file" onChange={onFileUpload} className="hidden" />
@@ -107,31 +107,31 @@ export function R2BrowserPanel({
           </Card>
         )}
 
-        <div className="overflow-x-auto border border-stone-200/80 dark:border-[#35241a] rounded-xl">
+        <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 dark:border-[#35241a] bg-orange-50/50 dark:bg-[#120c09] text-stone-500 dark:text-stone-400">
+              <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400">
                 <th className="py-2.5 px-3 font-medium">Object Key</th>
                 <th className="py-2.5 px-3 font-medium">Size</th>
                 <th className="py-2.5 px-3 font-medium">Uploaded</th>
                 <th className="py-2.5 px-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-[#2a1d15]">
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {objects.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-stone-500 dark:text-stone-400">
+                  <td colSpan={4} className="py-8 text-center text-zinc-500 dark:text-zinc-400">
                     {busy ? 'Loading objects...' : 'No objects found in bucket.'}
                   </td>
                 </tr>
               ) : (
                 objects.map((obj) => (
-                  <tr key={obj.key} className="hover:bg-orange-50/40 dark:hover:bg-[#221710]/60">
-                    <td className="py-2.5 px-3 font-mono font-medium text-stone-900 dark:text-white">{obj.key}</td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                  <tr key={obj.key} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-3 font-mono font-medium text-zinc-950 dark:text-zinc-50">{obj.key}</td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {obj.size} B
                     </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {obj.uploaded ? formatDateTime(obj.uploaded) : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -139,7 +139,7 @@ export function R2BrowserPanel({
                         <a
                           href={`/api/resources/${selectedAccountId}/r2/${encodeURIComponent(bucket.name)}/object?key=${encodeURIComponent(obj.key)}`}
                           download
-                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-stone-200 dark:border-[#3d291d] hover:bg-orange-50/50 dark:hover:bg-[#261a13]"
+                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
                         >
                           <Download className="w-3 h-3" />
                           <span>Download</span>

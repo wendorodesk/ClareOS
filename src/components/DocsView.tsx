@@ -283,7 +283,7 @@ function renderInlineMarkdown(
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded bg-orange-50/90 dark:bg-orange-500/15 text-orange-800 dark:text-orange-300 font-mono text-[12px] break-words"
+          className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800/80 text-zinc-900 dark:text-orange-300 font-mono text-[12px] break-words"
         >
           {token.slice(1, -1)}
         </code>
@@ -300,7 +300,7 @@ function renderInlineMarkdown(
               href={rawHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 text-orange-700 dark:text-orange-400 hover:underline font-medium"
+              className="inline-flex items-center gap-0.5 text-orange-600 dark:text-orange-400 hover:underline font-medium"
             >
               <span>{renderInlineMarkdown(label, currentDocPath, onNavigateDoc, docExists)}</span>
               <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -317,14 +317,14 @@ function renderInlineMarkdown(
                 key={key}
                 type="button"
                 onClick={() => onNavigateDoc(resolved.path, resolved.anchor)}
-                className="text-orange-700 dark:text-orange-400 hover:underline font-medium text-left inline"
+                className="text-orange-600 dark:text-orange-400 hover:underline font-medium text-left inline"
               >
                 {renderInlineMarkdown(label, currentDocPath, onNavigateDoc, docExists)}
               </button>
             );
           } else {
             nodes.push(
-              <span key={key} className="text-stone-600 dark:text-stone-300 font-mono text-[12px]">
+              <span key={key} className="text-zinc-600 dark:text-zinc-300 font-mono text-[12px]">
                 {label}
               </span>
             );
@@ -338,7 +338,7 @@ function renderInlineMarkdown(
       (token.startsWith('__') && token.endsWith('__'))
     ) {
       nodes.push(
-        <strong key={key} className="font-semibold text-stone-900 dark:text-white">
+        <strong key={key} className="font-semibold text-zinc-950 dark:text-zinc-50">
           {renderInlineMarkdown(token.slice(2, -2), currentDocPath, onNavigateDoc, docExists)}
         </strong>
       );
@@ -350,7 +350,7 @@ function renderInlineMarkdown(
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
-        <del key={key} className="line-through text-stone-400">
+        <del key={key} className="line-through text-zinc-400 dark:text-zinc-500">
           {token.slice(2, -2)}
         </del>
       );
@@ -375,13 +375,13 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   };
 
   return (
-    <div className="my-4 rounded-xl border border-stone-200 dark:border-[#35241a] bg-[#0e0906] text-stone-100 overflow-hidden">
-      <div className="px-3.5 py-2 border-b border-[#35241a] flex items-center justify-between text-[11px] text-stone-400 bg-[#1a120d]">
+    <div className="my-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-950 text-zinc-100 overflow-hidden">
+      <div className="px-3.5 py-2 border-b border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400 bg-zinc-900">
         <span className="font-mono uppercase tracking-wider">{language || 'text'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-[#2b1d14] text-stone-300 transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-zinc-800 text-zinc-300 transition-colors"
         >
           {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -498,7 +498,7 @@ export function DocsView({
 
   if (!currentDoc) {
     return (
-      <div className="p-8 text-center text-sm text-stone-500">
+      <div className="p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
         Documentation files could not be loaded.
       </div>
     );
@@ -511,7 +511,7 @@ export function DocsView({
   const renderSidebarContent = () => (
     <div className="space-y-4">
       <div className="relative">
-        <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <Input
           type="text"
           value={searchQuery}
@@ -525,7 +525,7 @@ export function DocsView({
             type="button"
             onClick={() => setSearchQuery('')}
             aria-label="Clear documentation search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -534,11 +534,11 @@ export function DocsView({
 
       {searchQuery.trim() ? (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400 px-1">
+          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 px-1">
             {searchResults.length} matching {searchResults.length === 1 ? 'document' : 'documents'}
           </div>
           {searchResults.length === 0 ? (
-            <div className="p-4 text-xs text-stone-500 border border-dashed border-stone-200 dark:border-[#35241a] rounded-lg">
+            <div className="p-4 text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg">
               No docs matched "{searchQuery}". Try searching a setting key like <code>ENCRYPTION_KEY</code>, <code>D1</code>, or <code>MFA</code>.
             </div>
           ) : (
@@ -552,13 +552,13 @@ export function DocsView({
                   }}
                   className={`w-full text-left p-2.5 rounded-lg border text-xs transition-colors ${
                     currentDoc.path === doc.path
-                      ? 'border-orange-300 dark:border-orange-500/45 bg-orange-50/85 dark:bg-orange-500/15'
-                      : 'border-stone-200 dark:border-[#35241a] bg-white dark:bg-[#140d09] hover:border-orange-300/80 dark:hover:border-orange-400/40'
+                      ? 'border-orange-500/40 bg-orange-50/60 dark:bg-orange-950/20'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
-                  <div className="font-medium text-stone-900 dark:text-white truncate">{doc.title}</div>
-                  <div className="text-[10px] text-orange-700 dark:text-orange-400 mt-0.5">{doc.section}</div>
-                  <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-1 line-clamp-2">{snippet}</div>
+                  <div className="font-medium text-zinc-950 dark:text-zinc-50 truncate">{doc.title}</div>
+                  <div className="text-[10px] text-orange-600 dark:text-orange-400 mt-0.5">{doc.section}</div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">{snippet}</div>
                 </button>
               ))}
             </div>
@@ -568,7 +568,7 @@ export function DocsView({
         <nav aria-label="Documentation topics" className="space-y-4">
           {ORDERED_DOC_SECTIONS.map((sec) => (
             <div key={sec.id} className="space-y-1">
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 {sec.label}
               </div>
               <div className="space-y-0.5">
@@ -579,10 +579,10 @@ export function DocsView({
                       key={doc.path}
                       type="button"
                       onClick={() => handleNavigateDoc(doc.path, null)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition-all ${
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition-colors ${
                         active
-                          ? 'bg-gradient-to-r from-orange-50 via-amber-50/85 to-orange-100/70 dark:from-orange-500/20 dark:via-amber-500/12 dark:to-orange-500/15 text-orange-800 dark:text-orange-200 border border-orange-200/80 dark:border-orange-500/35 font-medium shadow-nav-glow'
-                          : 'text-stone-600 dark:text-stone-400 hover:bg-orange-50/60 dark:hover:bg-orange-500/10 hover:text-stone-900 dark:hover:text-white'
+                          ? 'bg-zinc-100/90 dark:bg-zinc-800/80 text-zinc-950 dark:text-zinc-50 border-l-2 border-l-orange-600 dark:border-l-orange-500 font-medium'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 hover:text-zinc-950 dark:hover:text-zinc-100'
                       }`}
                     >
                       <FileText
@@ -632,7 +632,7 @@ export function DocsView({
                 }
               >
                 <Star
-                  className={`w-3.5 h-3.5 ${isCurrentPinned ? 'text-amber-500 fill-current' : 'text-stone-400'}`}
+                  className={`w-3.5 h-3.5 ${isCurrentPinned ? 'text-amber-500 fill-current' : 'text-zinc-400'}`}
                 />
                 <span>{isCurrentPinned ? 'Pinned' : 'Pin Guide'}</span>
               </Button>
@@ -660,7 +660,7 @@ export function DocsView({
             const Icon = HUB_ICON_MAP[cat.iconKey] || BookOpen;
             const variant = cat.accent as CardVariant;
             return (
-              <Card key={cat.id} variant={variant} padding="sm" className="flex flex-col justify-between gap-3">
+              <Card key={cat.id} variant="neutral" padding="sm" className="flex flex-col justify-between gap-3">
                 <div className="space-y-2">
                   <div className="flex items-center gap-2.5">
                     <span
@@ -672,22 +672,22 @@ export function DocsView({
                     <button
                       type="button"
                       onClick={() => handleNavigateDoc(cat.docPath, null)}
-                      className="text-left text-xs font-semibold text-stone-900 dark:text-white hover:text-orange-700 dark:hover:text-orange-300"
+                      className="text-left text-xs font-semibold text-zinc-950 dark:text-zinc-50 hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
                     >
                       {cat.title}
                     </button>
                   </div>
-                  <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-relaxed">
                     {cat.description}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-stone-200/70 dark:border-[#35241a]">
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                   {cat.highlights.map((hl) => (
                     <button
                       key={hl.docPath}
                       type="button"
                       onClick={() => handleNavigateDoc(hl.docPath, hl.anchor ?? null)}
-                      className="text-[11px] font-medium px-2 py-1 rounded-md bg-white/85 dark:bg-[#120c09]/90 border border-stone-200/80 dark:border-[#3d291d] text-stone-700 dark:text-stone-200 hover:border-orange-400 hover:text-orange-800 dark:hover:border-orange-400 dark:hover:text-orange-300 transition-colors"
+                      className="text-[11px] font-medium px-2 py-1 rounded-md bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-orange-500/60 hover:text-orange-600 dark:hover:border-orange-500/60 dark:hover:text-orange-400 transition-colors"
                     >
                       {hl.label}
                     </button>
@@ -702,7 +702,7 @@ export function DocsView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Desktop Documentation Navigation */}
         <aside
-          className={`hidden lg:block lg:col-span-4 xl:col-span-3 bg-white/95 dark:bg-[#16100c]/95 border border-stone-200/90 dark:border-[#35241a] rounded-xl shadow-card p-4 sticky overflow-y-auto overscroll-contain no-scrollbar ${
+          className={`hidden lg:block lg:col-span-4 xl:col-span-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-card p-4 sticky overflow-y-auto overscroll-contain no-scrollbar ${
             publicMode ? 'top-20 max-h-[calc(100dvh-7rem)]' : 'top-4 max-h-[calc(100dvh-2rem)]'
           }`}
         >
@@ -712,28 +712,28 @@ export function DocsView({
         {/* Main Rendered Article */}
         <article
           ref={articleRef}
-          className="lg:col-span-8 xl:col-span-7 bg-white/95 dark:bg-[#16100c]/95 border border-stone-200/90 dark:border-[#35241a] rounded-xl shadow-card p-4 sm:p-6 lg:p-8 min-w-0"
+          className="lg:col-span-8 xl:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-card p-4 sm:p-6 lg:p-8 min-w-0"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-stone-200 dark:border-[#35241a]">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
               <button
                 type="button"
                 onClick={() => handleNavigateDoc('README.md', null)}
-                className="hover:text-orange-700 dark:hover:text-orange-300"
+                className="hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
               >
                 Documentation
               </button>
               <ChevronRight className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{currentDoc.section}</span>
               <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-mono text-[11px] text-stone-600 dark:text-stone-300 truncate">{currentDoc.path}</span>
+              <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate">{currentDoc.path}</span>
             </div>
 
             {tocHeadings.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCompactTocOpen((prev) => !prev)}
-                className="xl:hidden inline-flex items-center gap-1.5 text-xs font-medium text-orange-700 dark:text-orange-400 hover:underline shrink-0"
+                className="xl:hidden inline-flex items-center gap-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline shrink-0"
               >
                 <List className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{compactTocOpen ? 'Hide Sections' : 'On This Page'}</span>
@@ -742,8 +742,8 @@ export function DocsView({
           </div>
 
           {compactTocOpen && tocHeadings.length > 0 && (
-            <div className="xl:hidden mb-6 p-3.5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-stone-50/80 dark:bg-[#120c09] space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            <div className="xl:hidden mb-6 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 Sections
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
@@ -755,8 +755,8 @@ export function DocsView({
                       handleNavigateDoc(currentDoc.path, h.slug);
                       setCompactTocOpen(false);
                     }}
-                    className={`text-left text-xs py-1 px-2 rounded hover:bg-white dark:hover:bg-[#261a13] hover:text-orange-700 dark:hover:text-orange-300 truncate ${
-                      h.level === 3 ? 'pl-4 text-stone-500 dark:text-stone-400' : 'font-medium text-stone-700 dark:text-stone-200'
+                    className={`text-left text-xs py-1 px-2 rounded hover:bg-white dark:hover:bg-zinc-800/70 hover:text-orange-600 dark:hover:text-orange-400 truncate ${
+                      h.level === 3 ? 'pl-4 text-zinc-500 dark:text-zinc-400' : 'font-medium text-zinc-700 dark:text-zinc-200'
                     }`}
                   >
                     {h.text}
@@ -766,19 +766,19 @@ export function DocsView({
             </div>
           )}
 
-          <div className="space-y-3 text-sm text-stone-700 dark:text-stone-300 leading-relaxed break-words">
+          <div className="space-y-3 text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed break-words">
             {blocks.map((block, idx) => {
               if (block.type === 'hr') {
-                return <hr key={idx} className="my-6 border-stone-200 dark:border-[#35241a]" />;
+                return <hr key={idx} className="my-6 border-zinc-200 dark:border-zinc-800" />;
               }
               if (block.type === 'heading') {
                 const sizes: Record<number, string> = {
-                  1: 'text-2xl font-bold text-stone-900 dark:text-white tracking-tight mt-1 mb-4',
-                  2: 'text-lg font-semibold text-stone-900 dark:text-white tracking-tight mt-8 mb-3 pb-2 border-b border-stone-200 dark:border-[#35241a]',
-                  3: 'text-base font-semibold text-stone-900 dark:text-white mt-6 mb-2',
-                  4: 'text-sm font-semibold text-stone-900 dark:text-white mt-4 mb-1.5',
-                  5: 'text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300 mt-4 mb-1',
-                  6: 'text-xs font-semibold text-stone-500 dark:text-stone-400 mt-3 mb-1',
+                  1: 'text-2xl font-semibold text-zinc-950 dark:text-zinc-50 tracking-tight mt-1 mb-4',
+                  2: 'text-lg font-semibold text-zinc-950 dark:text-zinc-50 tracking-tight mt-8 mb-3 pb-2 border-b border-zinc-200 dark:border-zinc-800',
+                  3: 'text-base font-semibold text-zinc-950 dark:text-zinc-50 mt-6 mb-2',
+                  4: 'text-sm font-semibold text-zinc-950 dark:text-zinc-50 mt-4 mb-1.5',
+                  5: 'text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mt-4 mb-1',
+                  6: 'text-xs font-semibold text-zinc-500 dark:text-zinc-400 mt-3 mb-1',
                 };
                 const cls = `${sizes[block.level] || sizes[4]} ${publicMode ? 'scroll-mt-24' : 'scroll-mt-6'} group flex items-baseline gap-2`;
                 const children = (
@@ -795,7 +795,7 @@ export function DocsView({
                       type="button"
                       aria-label={`Jump to section ${stripInlineMarkdownForSlug(block.raw)}`}
                       onClick={() => handleNavigateDoc(currentDoc.path, block.slug)}
-                      className="opacity-0 group-hover:opacity-100 text-xs font-mono text-stone-400 hover:text-orange-600 dark:hover:text-orange-400 transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 text-xs font-mono text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 transition-opacity"
                     >
                       #
                     </button>
@@ -815,7 +815,7 @@ export function DocsView({
                 return (
                   <blockquote
                     key={idx}
-                    className="my-4 px-4 py-3 rounded-xl border border-orange-200/85 dark:border-orange-500/35 bg-gradient-to-br from-orange-50/75 to-amber-50/55 dark:from-orange-950/35 dark:to-amber-950/25 text-xs text-stone-700 dark:text-stone-200 space-y-1.5"
+                    className="my-4 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 border-l-2 border-l-orange-600 dark:border-l-orange-500 bg-zinc-50/80 dark:bg-zinc-950/60 text-xs text-zinc-700 dark:text-zinc-200 space-y-1.5"
                   >
                     {block.lines.map((qLine, qIdx) => (
                       <p key={qIdx}>
@@ -834,10 +834,10 @@ export function DocsView({
                 return (
                   <div
                     key={idx}
-                    className="my-4 overflow-x-auto rounded-lg border border-stone-200 dark:border-[#35241a]"
+                    className="my-4 overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
                   >
                     <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-stone-50 dark:bg-[#120c09] text-stone-700 dark:text-stone-200 border-b border-stone-200 dark:border-[#35241a]">
+                      <thead className="bg-zinc-50/80 dark:bg-zinc-950/60 text-zinc-700 dark:text-zinc-200 border-b border-zinc-200 dark:border-zinc-800">
                         <tr>
                           {block.headers.map((header, hIdx) => (
                             <th
@@ -860,13 +860,13 @@ export function DocsView({
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-stone-100 dark:divide-[#2e1f16]">
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                         {block.rows.map((row, rIdx) => (
-                          <tr key={rIdx} className="hover:bg-orange-50/40 dark:hover:bg-[#211711]/50 align-top">
+                          <tr key={rIdx} className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 align-top transition-colors">
                             {row.map((cell, cIdx) => (
                               <td
                                 key={cIdx}
-                                className={`px-3.5 py-2.5 text-stone-600 dark:text-stone-300 ${
+                                className={`px-3.5 py-2.5 text-zinc-600 dark:text-zinc-300 ${
                                   block.alignments[cIdx] === 'center'
                                     ? 'text-center'
                                     : block.alignments[cIdx] === 'right'
@@ -926,9 +926,9 @@ export function DocsView({
           </div>
 
           {/* Lightweight Guide Helpfulness + Related Articles + Previous / Next Navigation + Public CTA */}
-          <div className="mt-10 pt-6 border-t border-stone-200 dark:border-[#35241a] space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-stone-200/80 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09]">
-              <span className="text-xs font-medium text-stone-700 dark:text-stone-300">
+          <div className="mt-10 pt-6 border-t border-zinc-200 dark:border-zinc-800 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 {feedbackVote
                   ? 'Thanks for your feedback on this guide.'
                   : 'Was this documentation guide helpful?'}
@@ -941,7 +941,7 @@ export function DocsView({
                   className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
                     feedbackVote === 'up'
                       ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                      : 'border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#1a120d] text-stone-600 dark:text-stone-300 hover:border-orange-300 dark:hover:border-orange-400'
+                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
                   }`}
                 >
                   <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -954,7 +954,7 @@ export function DocsView({
                   className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
                     feedbackVote === 'down'
                       ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
-                      : 'border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#1a120d] text-stone-600 dark:text-stone-300 hover:border-orange-300 dark:hover:border-orange-400'
+                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
                   }`}
                 >
                   <ThumbsDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -965,7 +965,7 @@ export function DocsView({
 
             {relatedDocs.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Related in {currentDoc.section}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -974,12 +974,12 @@ export function DocsView({
                       key={rel.path}
                       type="button"
                       onClick={() => handleNavigateDoc(rel.path, null)}
-                      className="p-3 rounded-xl border border-stone-200 dark:border-[#35241a] bg-stone-50/70 dark:bg-[#120c09] hover:border-orange-400 dark:hover:border-orange-400/55 text-left transition-colors space-y-1"
+                      className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 hover:border-orange-500/50 dark:hover:border-orange-500/50 text-left transition-colors space-y-1"
                     >
-                      <div className="text-xs font-semibold text-stone-900 dark:text-white truncate">
+                      <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                         {rel.title}
                       </div>
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2">
                         {rel.summary}
                       </div>
                     </button>
@@ -994,12 +994,12 @@ export function DocsView({
                   <button
                     type="button"
                     onClick={() => handleNavigateDoc(prevDoc.path, null)}
-                    className="p-3.5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-white dark:bg-[#140d09] hover:border-orange-400 dark:hover:border-orange-400 text-left transition-colors flex items-center gap-3 min-w-0"
+                    className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-orange-500/50 dark:hover:border-orange-500/50 text-left transition-colors flex items-center gap-3 min-w-0"
                   >
-                    <ArrowLeft className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
+                    <ArrowLeft className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400">Previous</div>
-                      <div className="text-xs font-semibold text-stone-900 dark:text-white truncate">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Previous</div>
+                      <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                         {prevDoc.title}
                       </div>
                     </div>
@@ -1011,27 +1011,27 @@ export function DocsView({
                   <button
                     type="button"
                     onClick={() => handleNavigateDoc(nextDoc.path, null)}
-                    className="p-3.5 rounded-xl border border-stone-200 dark:border-[#35241a] bg-white dark:bg-[#140d09] hover:border-orange-400 dark:hover:border-orange-400 text-right transition-colors flex items-center justify-end gap-3 min-w-0"
+                    className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-orange-500/50 dark:hover:border-orange-500/50 text-right transition-colors flex items-center justify-end gap-3 min-w-0"
                   >
                     <div className="min-w-0">
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400">Next</div>
-                      <div className="text-xs font-semibold text-stone-900 dark:text-white truncate">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Next</div>
+                      <div className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 truncate">
                         {nextDoc.title}
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
+                    <ArrowRight className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
                   </button>
                 )}
               </div>
             )}
 
             {publicMode && onNavigatePublic && (
-              <div className="p-4 sm:p-5 rounded-xl border border-orange-200/90 dark:border-orange-500/35 bg-gradient-to-r from-orange-50/90 via-amber-50/75 to-orange-100/70 dark:from-orange-950/45 dark:via-[#1c130d] dark:to-amber-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-4 sm:p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-sm font-semibold text-stone-900 dark:text-white">
+                  <div className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                     Ready to manage your Cloudflare Workers?
                   </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-300">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">
                     Create an isolated organization workspace or sign in to an existing ClareOS instance.
                   </p>
                 </div>
@@ -1056,7 +1056,7 @@ export function DocsView({
         >
           {tocHeadings.length > 0 && (
             <Card padding="sm" className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500 dark:text-stone-400">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 <List className="w-3.5 h-3.5" />
                 <span>On This Page</span>
               </div>
@@ -1066,10 +1066,10 @@ export function DocsView({
                     key={h.slug}
                     type="button"
                     onClick={() => handleNavigateDoc(currentDoc.path, h.slug)}
-                    className={`w-full text-left text-[11px] py-1 rounded hover:text-orange-700 dark:hover:text-orange-300 transition-colors block truncate ${
+                    className={`w-full text-left text-[11px] py-1 rounded hover:text-orange-600 dark:hover:text-orange-400 transition-colors block truncate ${
                       h.level === 3
-                        ? 'pl-3 text-stone-500 dark:text-stone-400'
-                        : 'font-medium text-stone-700 dark:text-stone-300'
+                        ? 'pl-3 text-zinc-500 dark:text-zinc-400'
+                        : 'font-medium text-zinc-700 dark:text-zinc-300'
                     }`}
                     title={h.text}
                   >
@@ -1105,8 +1105,8 @@ export function PublicDocsPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex flex-col text-stone-900 dark:text-stone-100 overflow-x-clip">
-      <header className="sticky top-0 z-40 h-14 border-b border-stone-200/80 dark:border-[#35241a] bg-white/88 dark:bg-[#0e0906]/90 backdrop-blur-md">
+    <div className="min-h-screen flex flex-col text-zinc-950 dark:text-zinc-100 overflow-x-clip">
+      <header className="sticky top-0 z-40 h-14 border-b border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
@@ -1119,40 +1119,40 @@ export function PublicDocsPage({
 
           <nav
             aria-label="Public documentation navigation"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-600 dark:text-stone-300"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-600 dark:text-zinc-300"
           >
             <button
               type="button"
               onClick={() => onNavigatePublic('landing')}
-              className="hover:text-orange-600 dark:hover:text-orange-300 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors whitespace-nowrap shrink-0"
             >
               Home
             </button>
             <button
               type="button"
               onClick={() => onSelectDoc('README.md', null)}
-              className="text-orange-700 dark:text-orange-300 font-semibold whitespace-nowrap shrink-0"
+              className="text-orange-600 dark:text-orange-400 font-semibold whitespace-nowrap shrink-0"
             >
               Documentation
             </button>
             <button
               type="button"
               onClick={() => onSelectDoc('getting-started/first-setup.md', null)}
-              className="hover:text-orange-600 dark:hover:text-orange-300 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors whitespace-nowrap shrink-0"
             >
               Getting Started
             </button>
             <button
               type="button"
               onClick={() => onSelectDoc('troubleshooting/common-problems.md', null)}
-              className="hover:text-orange-600 dark:hover:text-orange-300 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors whitespace-nowrap shrink-0"
             >
               Troubleshooting
             </button>
             <button
               type="button"
               onClick={() => onNavigatePublic('login')}
-              className="hover:text-orange-600 dark:hover:text-orange-300 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors whitespace-nowrap shrink-0"
             >
               Sign In
             </button>
@@ -1175,7 +1175,7 @@ export function PublicDocsPage({
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileMenuOpen}
-              className="md:hidden min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-stone-200 dark:border-[#3d291d] bg-white/90 dark:bg-[#1a120d] text-stone-700 dark:text-stone-200"
+              className="md:hidden min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -1183,7 +1183,7 @@ export function PublicDocsPage({
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-b border-stone-200 dark:border-[#35241a] bg-white/98 dark:bg-[#140d09]/98 backdrop-blur-md px-4 py-4 space-y-3 shadow-popover">
+          <div className="md:hidden border-b border-zinc-200 dark:border-zinc-800 bg-white/98 dark:bg-zinc-950/98 backdrop-blur-md px-4 py-4 space-y-3 shadow-popover">
             <div className="grid grid-cols-1 gap-1 text-sm font-medium">
               <button
                 type="button"
@@ -1191,7 +1191,7 @@ export function PublicDocsPage({
                   setMobileMenuOpen(false);
                   onNavigatePublic('landing');
                 }}
-                className="w-full text-left px-3 py-2 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-[#261a13]"
+                className="w-full text-left px-3 py-2 rounded-lg text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 Home
               </button>
@@ -1201,7 +1201,7 @@ export function PublicDocsPage({
                   setMobileMenuOpen(false);
                   onSelectDoc('getting-started/installation.md', null);
                 }}
-                className="w-full text-left px-3 py-2 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-[#261a13]"
+                className="w-full text-left px-3 py-2 rounded-lg text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 Installation Guide
               </button>
@@ -1211,12 +1211,12 @@ export function PublicDocsPage({
                   setMobileMenuOpen(false);
                   onSelectDoc('faq.md', null);
                 }}
-                className="w-full text-left px-3 py-2 rounded-lg text-stone-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-[#261a13]"
+                className="w-full text-left px-3 py-2 rounded-lg text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 FAQ
               </button>
             </div>
-            <div className="pt-2 border-t border-stone-200 dark:border-[#35241a] flex flex-col gap-2">
+            <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex flex-col gap-2">
               <Button variant="primary" size="md" onClick={() => onNavigatePublic('register')} className="w-full">
                 <span>Get Started</span>
               </Button>
@@ -1225,7 +1225,7 @@ export function PublicDocsPage({
               </Button>
             </div>
             <div className="pt-2 flex items-center justify-between">
-              <span className="text-xs text-stone-500 dark:text-stone-400">Theme</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Theme</span>
               <ThemeSwitcher preference={themePreference} onChange={onChangeTheme} variant="segmented" />
             </div>
           </div>
@@ -1242,8 +1242,8 @@ export function PublicDocsPage({
         />
       </main>
 
-      <footer className="border-t border-stone-200 dark:border-[#35241a] bg-white/90 dark:bg-[#0e0906]/95 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-stone-500 dark:text-stone-400">
+      <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/95 mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
@@ -1253,19 +1253,19 @@ export function PublicDocsPage({
             >
               <BrandWordmark size="xs" />
             </button>
-            <button type="button" onClick={() => onNavigatePublic('landing')} className="hover:text-orange-600 dark:hover:text-orange-300 font-medium">
+            <button type="button" onClick={() => onNavigatePublic('landing')} className="hover:text-zinc-950 dark:hover:text-zinc-100 font-medium">
               Home
             </button>
-            <button type="button" onClick={() => onSelectDoc('security.md', null)} className="hover:text-orange-600 dark:hover:text-orange-300">
+            <button type="button" onClick={() => onSelectDoc('security.md', null)} className="hover:text-zinc-950 dark:hover:text-zinc-100">
               Security
             </button>
-            <button type="button" onClick={() => onSelectDoc('faq.md', null)} className="hover:text-orange-600 dark:hover:text-orange-300">
+            <button type="button" onClick={() => onSelectDoc('faq.md', null)} className="hover:text-zinc-950 dark:hover:text-zinc-100">
               FAQ
             </button>
-            <button type="button" onClick={() => onNavigatePublic('login')} className="hover:text-orange-600 dark:hover:text-orange-300">
+            <button type="button" onClick={() => onNavigatePublic('login')} className="hover:text-zinc-950 dark:hover:text-zinc-100">
               Sign In
             </button>
-            <button type="button" onClick={() => onNavigatePublic('register')} className="hover:text-orange-600 dark:hover:text-orange-300">
+            <button type="button" onClick={() => onNavigatePublic('register')} className="hover:text-zinc-950 dark:hover:text-zinc-100">
               Create Account
             </button>
           </div>

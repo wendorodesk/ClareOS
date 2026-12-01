@@ -18,73 +18,97 @@ export type CardVariant =
   | 'pink'
   | 'rose';
 
+const NEUTRAL_SURFACE =
+  'bg-white dark:bg-zinc-900/90 border-zinc-200/90 dark:border-zinc-800 shadow-card';
+
 const VARIANT_SURFACE_CLASSES: Record<CardVariant, string> = {
-  neutral:
-    'bg-white/95 dark:bg-[#16100c]/92 border-stone-200/90 dark:border-[#35241a] shadow-card',
+  neutral: NEUTRAL_SURFACE,
   elevated:
-    'bg-white dark:bg-[#1c140e] border-stone-200 dark:border-[#442e20] shadow-card-hover',
+    'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 shadow-card-hover',
   interactive:
-    'bg-white/95 dark:bg-[#16100c]/92 border-stone-200/90 dark:border-[#35241a] shadow-card hover:border-orange-300 dark:hover:border-orange-400/50 hover:shadow-card-hover transition-all duration-150',
+    'bg-white dark:bg-zinc-900/90 border-zinc-200/90 dark:border-zinc-800 shadow-card hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50/60 dark:hover:bg-zinc-900 transition-colors duration-150',
   compact:
-    'bg-stone-50/90 dark:bg-[#120c09]/90 border-stone-200/80 dark:border-[#2e1f16]',
+    'bg-zinc-50/90 dark:bg-zinc-950/75 border-zinc-200/80 dark:border-zinc-800/80',
   primary:
-    'bg-gradient-to-br from-orange-50/95 via-amber-50/75 to-orange-100/60 dark:from-orange-950/45 dark:via-[#1b120c] dark:to-amber-950/30 border-orange-200/90 dark:border-orange-500/35 shadow-card',
-  blue:
-    'bg-gradient-to-br from-sky-50/85 to-blue-50/55 dark:from-sky-950/40 dark:via-[#141214] dark:to-blue-950/35 border-sky-200/85 dark:border-sky-800/55 shadow-card',
-  indigo:
-    'bg-gradient-to-br from-indigo-50/85 to-blue-50/50 dark:from-indigo-950/40 dark:via-[#151118] dark:to-indigo-950/30 border-indigo-200/85 dark:border-indigo-800/55 shadow-card',
-  violet:
-    'bg-gradient-to-br from-violet-50/85 to-purple-50/50 dark:from-violet-950/40 dark:via-[#171117] dark:to-purple-950/30 border-violet-200/85 dark:border-violet-800/55 shadow-card',
-  cyan:
-    'bg-gradient-to-br from-cyan-50/85 to-sky-50/50 dark:from-cyan-950/40 dark:via-[#121516] dark:to-sky-950/30 border-cyan-200/85 dark:border-cyan-800/55 shadow-card',
-  teal:
-    'bg-gradient-to-br from-teal-50/85 to-emerald-50/45 dark:from-teal-950/40 dark:via-[#111512] dark:to-emerald-950/30 border-teal-200/85 dark:border-teal-800/55 shadow-card',
+    'bg-white dark:bg-zinc-900/95 border-orange-200/90 dark:border-orange-500/30 shadow-card',
+  blue: NEUTRAL_SURFACE,
+  indigo: NEUTRAL_SURFACE,
+  violet: NEUTRAL_SURFACE,
+  cyan: NEUTRAL_SURFACE,
+  teal: NEUTRAL_SURFACE,
   emerald:
-    'bg-gradient-to-br from-emerald-50/85 to-teal-50/45 dark:from-emerald-950/40 dark:via-[#111612] dark:to-teal-950/30 border-emerald-200/85 dark:border-emerald-800/55 shadow-card',
+    'bg-white dark:bg-zinc-900/90 border-emerald-200/90 dark:border-emerald-900/60 shadow-card',
   amber:
-    'bg-gradient-to-br from-amber-50/85 to-orange-50/45 dark:from-amber-950/40 dark:via-[#1a130c] dark:to-orange-950/30 border-amber-200/85 dark:border-amber-800/60 shadow-card',
+    'bg-white dark:bg-zinc-900/90 border-amber-200/90 dark:border-amber-900/60 shadow-card',
   orange:
-    'bg-gradient-to-br from-orange-50/90 to-amber-50/55 dark:from-orange-950/45 dark:via-[#1b120c] dark:to-amber-950/30 border-orange-200/90 dark:border-orange-700/60 shadow-card',
-  pink:
-    'bg-gradient-to-br from-pink-50/85 to-rose-50/45 dark:from-pink-950/40 dark:via-[#191015] dark:to-rose-950/25 border-pink-200/85 dark:border-pink-800/55 shadow-card',
+    'bg-white dark:bg-zinc-900/90 border-zinc-200/90 dark:border-zinc-800 shadow-card',
+  pink: NEUTRAL_SURFACE,
   rose:
-    'bg-gradient-to-br from-rose-50/85 to-pink-50/45 dark:from-rose-950/40 dark:via-[#191014] dark:to-pink-950/25 border-rose-200/85 dark:border-rose-800/55 shadow-card',
+    'bg-white dark:bg-zinc-900/90 border-rose-200/90 dark:border-rose-900/60 shadow-card',
 };
 
+const NEUTRAL_ICON_BADGE =
+  'bg-zinc-100/90 dark:bg-zinc-800/90 text-zinc-600 dark:text-zinc-300 ring-1 ring-zinc-200/70 dark:ring-zinc-700/70';
+
 export const ICON_BADGE_CLASSES: Record<CardVariant, string> = {
-  neutral: 'bg-stone-100 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 ring-1 ring-stone-200/70 dark:ring-stone-700/70',
-  elevated: 'bg-orange-100/90 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/80 dark:ring-orange-500/35',
-  interactive: 'bg-orange-100/85 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/80 dark:ring-orange-500/35',
-  compact: 'bg-white dark:bg-[#1e1510] text-stone-600 dark:text-stone-300 ring-1 ring-stone-200/80 dark:ring-[#3d291d]',
-  primary: 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/85 dark:ring-orange-500/40',
-  blue: 'bg-sky-100/95 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 ring-1 ring-sky-200/80 dark:ring-sky-700/60',
-  indigo: 'bg-indigo-100/95 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-200/80 dark:ring-indigo-700/60',
-  violet: 'bg-violet-100/95 dark:bg-violet-900/60 text-violet-700 dark:text-violet-300 ring-1 ring-violet-200/80 dark:ring-violet-700/60',
-  cyan: 'bg-cyan-100/95 dark:bg-cyan-900/60 text-cyan-700 dark:text-cyan-300 ring-1 ring-cyan-200/80 dark:ring-cyan-700/60',
-  teal: 'bg-teal-100/95 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 ring-1 ring-teal-200/80 dark:ring-teal-700/60',
-  emerald: 'bg-emerald-100/95 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-200/80 dark:ring-emerald-700/60',
-  amber: 'bg-amber-100/95 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 ring-1 ring-amber-200/80 dark:ring-amber-700/60',
-  orange: 'bg-orange-100/95 dark:bg-orange-900/60 text-orange-700 dark:text-orange-300 ring-1 ring-orange-200/80 dark:ring-orange-700/60',
-  pink: 'bg-pink-100/95 dark:bg-pink-900/60 text-pink-700 dark:text-pink-300 ring-1 ring-pink-200/80 dark:ring-pink-700/60',
-  rose: 'bg-rose-100/95 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 ring-1 ring-rose-200/80 dark:ring-rose-700/60',
+  neutral: NEUTRAL_ICON_BADGE,
+  elevated: NEUTRAL_ICON_BADGE,
+  interactive:
+    'bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 ring-1 ring-orange-200/80 dark:ring-orange-500/30',
+  compact:
+    'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 ring-1 ring-zinc-200/80 dark:ring-zinc-800',
+  primary:
+    'bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 ring-1 ring-orange-200/80 dark:ring-orange-500/30',
+  blue: NEUTRAL_ICON_BADGE,
+  indigo: NEUTRAL_ICON_BADGE,
+  violet: NEUTRAL_ICON_BADGE,
+  cyan: NEUTRAL_ICON_BADGE,
+  teal: NEUTRAL_ICON_BADGE,
+  emerald:
+    'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-200/80 dark:ring-emerald-500/30',
+  amber:
+    'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-1 ring-amber-200/80 dark:ring-amber-500/30',
+  orange:
+    'bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 ring-1 ring-orange-200/80 dark:ring-orange-500/30',
+  pink: NEUTRAL_ICON_BADGE,
+  rose:
+    'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 ring-1 ring-rose-200/80 dark:ring-rose-500/30',
 };
 
 const VALUE_COLOR_CLASSES: Record<CardVariant, string> = {
-  neutral: 'text-stone-900 dark:text-white',
-  elevated: 'text-stone-900 dark:text-white',
-  interactive: 'text-stone-900 dark:text-white',
-  compact: 'text-stone-900 dark:text-white',
-  primary: 'text-orange-950 dark:text-orange-100',
-  blue: 'text-sky-950 dark:text-sky-100',
-  indigo: 'text-indigo-950 dark:text-indigo-100',
-  violet: 'text-violet-950 dark:text-violet-100',
-  cyan: 'text-cyan-950 dark:text-cyan-100',
-  teal: 'text-teal-950 dark:text-teal-100',
-  emerald: 'text-emerald-800 dark:text-emerald-200',
-  amber: 'text-amber-800 dark:text-amber-200',
-  orange: 'text-orange-900 dark:text-orange-200',
-  pink: 'text-pink-900 dark:text-pink-200',
-  rose: 'text-rose-800 dark:text-rose-200',
+  neutral: 'text-zinc-950 dark:text-zinc-50',
+  elevated: 'text-zinc-950 dark:text-zinc-50',
+  interactive: 'text-zinc-950 dark:text-zinc-50',
+  compact: 'text-zinc-950 dark:text-zinc-50',
+  primary: 'text-zinc-950 dark:text-zinc-50',
+  blue: 'text-zinc-950 dark:text-zinc-50',
+  indigo: 'text-zinc-950 dark:text-zinc-50',
+  violet: 'text-zinc-950 dark:text-zinc-50',
+  cyan: 'text-zinc-950 dark:text-zinc-50',
+  teal: 'text-zinc-950 dark:text-zinc-50',
+  emerald: 'text-emerald-700 dark:text-emerald-300',
+  amber: 'text-amber-700 dark:text-amber-300',
+  orange: 'text-zinc-950 dark:text-zinc-50',
+  pink: 'text-zinc-950 dark:text-zinc-50',
+  rose: 'text-rose-700 dark:text-rose-300',
+};
+
+const METRIC_ICON_CLASSES: Record<CardVariant, string> = {
+  neutral: 'text-zinc-400 dark:text-zinc-500',
+  elevated: 'text-zinc-400 dark:text-zinc-500',
+  interactive: 'text-orange-600 dark:text-orange-400',
+  compact: 'text-zinc-400 dark:text-zinc-500',
+  primary: 'text-orange-600 dark:text-orange-400',
+  blue: 'text-zinc-400 dark:text-zinc-500',
+  indigo: 'text-zinc-400 dark:text-zinc-500',
+  violet: 'text-zinc-400 dark:text-zinc-500',
+  cyan: 'text-zinc-400 dark:text-zinc-500',
+  teal: 'text-zinc-400 dark:text-zinc-500',
+  emerald: 'text-emerald-600 dark:text-emerald-400',
+  amber: 'text-amber-600 dark:text-amber-400',
+  orange: 'text-orange-600 dark:text-orange-400',
+  pink: 'text-zinc-400 dark:text-zinc-500',
+  rose: 'text-rose-600 dark:text-rose-400',
 };
 
 interface CardProps {
@@ -97,9 +121,9 @@ interface CardProps {
 
 const PADDING_MAP = {
   none: '',
-  sm: 'p-3 sm:p-3.5',
+  sm: 'p-3.5 sm:p-4',
   md: 'p-4 sm:p-5',
-  lg: 'p-4 sm:p-6',
+  lg: 'p-5 sm:p-6',
 };
 
 export function Card({
@@ -110,7 +134,7 @@ export function Card({
   onClick,
 }: CardProps) {
   const interactiveHover = onClick
-    ? 'cursor-pointer hover:shadow-card-hover hover:border-orange-300 dark:hover:border-orange-400/55 transition-all duration-150 text-left'
+    ? 'cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50/70 dark:hover:bg-zinc-900 transition-colors duration-150 text-left'
     : '';
   const baseClass = `rounded-xl border ${VARIANT_SURFACE_CLASSES[variant]} ${PADDING_MAP[padding]} ${interactiveHover} ${className}`.trim();
 
@@ -149,27 +173,27 @@ export function MetricCard({
       variant={variant}
       padding="sm"
       onClick={onClick}
-      className={`flex flex-col justify-between gap-2 min-h-[86px] sm:min-h-[98px] ${className}`}
+      className={`flex flex-col justify-between gap-2.5 min-h-[84px] sm:min-h-[94px] ${className}`}
     >
-      <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-        <span className="text-[11px] sm:text-xs font-medium text-stone-600 dark:text-stone-300 leading-snug">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] sm:text-xs font-medium text-zinc-500 dark:text-zinc-400 leading-snug truncate">
           {label}
         </span>
         {Icon && (
-          <span
-            className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
+          <Icon
+            className={`w-4 h-4 shrink-0 ${METRIC_ICON_CLASSES[variant]}`}
             aria-hidden="true"
-          >
-            <Icon className="w-3.5 h-3.5" />
-          </span>
+          />
         )}
       </div>
       <div className="space-y-0.5 min-w-0">
-        <div className={`text-lg sm:text-2xl font-bold font-mono tabular-nums tracking-tight leading-tight truncate ${VALUE_COLOR_CLASSES[variant]}`}>
+        <div
+          className={`text-xl sm:text-2xl font-semibold font-mono tabular-nums tracking-tight leading-tight truncate ${VALUE_COLOR_CLASSES[variant]}`}
+        >
           {value}
         </div>
         {hint && (
-          <p className="text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 truncate pt-0.5 sm:pt-1">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate pt-0.5">
             {hint}
           </p>
         )}
@@ -203,22 +227,22 @@ export function SectionCard({
     <section
       className={`rounded-xl border overflow-hidden ${VARIANT_SURFACE_CLASSES[variant]} ${className}`}
     >
-      <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-stone-200/80 dark:border-[#35241a] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 py-3.5 sm:px-5 sm:py-4 border-b border-zinc-200/80 dark:border-zinc-800/90 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {Icon && (
             <span
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${ICON_BADGE_CLASSES[variant]}`}
               aria-hidden="true"
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5" />
             </span>
           )}
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-stone-900 dark:text-white leading-snug truncate">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 leading-snug truncate">
               {title}
             </h2>
             {description && (
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                 {description}
               </p>
             )}

@@ -1,7 +1,7 @@
 export function Skeleton({ className = '' }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-md bg-stone-200/80 dark:bg-[#2a1c13] ${className}`.trim()}
+      className={`animate-pulse rounded-md bg-zinc-200/75 dark:bg-zinc-800/80 ${className}`.trim()}
       aria-hidden="true"
     />
   );
@@ -15,7 +15,7 @@ export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; column
           {Array.from({ length: columns }).map((__, c) => (
             <div
               key={c}
-              className={`h-4 rounded-md bg-stone-200/80 dark:bg-[#2a1c13] ${
+              className={`h-4 rounded-md bg-zinc-200/75 dark:bg-zinc-800/80 ${
                 c === 0 ? 'w-4/5' : c === columns - 1 ? 'w-1/2 ml-auto' : 'w-3/4'
               }`}
             />
@@ -32,10 +32,10 @@ export function KpiGridSkeleton({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white dark:bg-[#16100c] border border-stone-200/90 dark:border-[#35241a] rounded-xl p-4 space-y-3 shadow-card"
+          className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-xl p-4 space-y-3"
         >
-          <div className="h-3 w-24 rounded bg-stone-200 dark:bg-[#2a1c13]" />
-          <div className="h-7 w-16 rounded bg-stone-200 dark:bg-[#2a1c13]" />
+          <div className="h-3 w-24 rounded bg-zinc-200/80 dark:bg-zinc-800" />
+          <div className="h-7 w-16 rounded bg-zinc-200/80 dark:bg-zinc-800" />
         </div>
       ))}
     </div>

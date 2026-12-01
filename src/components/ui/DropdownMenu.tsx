@@ -41,7 +41,7 @@ export function DropdownMenu({
       {trigger({ open, toggle: () => setOpen((prev) => !prev) })}
       {open && (
         <div
-          className={`absolute top-full mt-2 z-50 ${align === 'right' ? 'right-0' : 'left-0'} ${widthClass} max-w-[calc(100vw-1.5rem)] rounded-xl border border-stone-200 dark:border-[#3d291d] bg-white dark:bg-[#16100c] shadow-popover overflow-hidden`}
+          className={`absolute top-full mt-2 z-50 ${align === 'right' ? 'right-0' : 'left-0'} ${widthClass} max-w-[calc(100vw-1.5rem)] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-popover overflow-hidden`}
         >
           {children(() => setOpen(false))}
         </div>

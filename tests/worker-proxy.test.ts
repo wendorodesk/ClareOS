@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { handleProxyRequest } from '../src/proxy-worker/proxy-router';
+import { safeOutboundFetch } from '../src/proxy-worker/upstream-fetch';
 import { processDeploymentJob } from '../src/worker/services/deployment-engine';
 import { createTestEnv, extractSessionCookie, registerTestUser } from './test-harness';
 
@@ -976,5 +977,196 @@ describe('Centralized Worker Proxy — Multi-Account Gateway Test Suite', () => 
     expect(detailsText).not.toContain(secretTokenA);
     expect(detailsText).not.toContain(secretTokenB);
     expect(detailsText).not.toContain(secretTokenC);
+  });
+
+  it('23. retries without migrations on HTTP 412 DO precondition error, cleans up 404 routes on delete, and rolls back failed updates', async () => {
+    const { mock, ctx, admin, acctAId, acctBId, acctCId } = await setupEnvironment();
+
+    let scriptAlreadyMigrated = false;
+    let forceScript500 = false;
+    const uploadMetadataHistory: Array<Record<string, unknown>> = [];
+
+    const baseFetch = mock.mockFetch;
+    ctx.env.fetchImpl = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('/workers/scripts/clareos-proxy') && init?.method === 'PUT') {
+        if (forceScript500) {
+          return new Response(
+            JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Simulated Cloudflare outage' }] }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        const form = init.body as FormData;
+        const metaRaw = form.get('metadata');
+        const metaText = typeof metaRaw === 'string' ? metaRaw : await (metaRaw as Blob).text();
+        const metaJson = JSON.parse(metaText) as Record<string, unknown>;
+        uploadMetadataHistory.push(metaJson);
+
+        if (scriptAlreadyMigrated && metaJson.migrations) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              errors: [
+                {
+                  code: 10074,
+                  message:
+                    "Actor migration tag precondition failed, got tag '' when expected tag is 'v1'. Please make sure the tags match and try again.",
+                },
+              ],
+            }),
+            { status: 412, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        scriptAlreadyMigrated = true;
+      }
+
+      if (url.includes('/workers/routes/') && init?.method === 'DELETE') {
+        // Simulate route already deleted directly in Cloudflare dashboard
+        return new Response(
+          JSON.stringify({ success: false, errors: [{ code: 10007, message: 'Route not found' }] }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return baseFetch(input, init);
+    };
+
+    // 1) Initial create applies v1 migration cleanly
+    const createRes = await ctx.app.fetch(
+      new Request('https://test.worker-manager.local/api/proxy/mappings', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin.sessionToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          primaryCloudflareAccountId: acctAId,
+          primaryZoneId: mock.zoneId,
+          publicHostname: 'mail.example.com',
+          secondaryCloudflareAccountId: acctBId,
+          secondaryWorkerScriptName: 'api-worker',
+          confirmRemoteChanges: true,
+        }),
+      }),
+      ctx.env
+    );
+    expect(createRes.status).toBe(201);
+    const { mappingId } = (await createRes.json()) as { mappingId: string };
+    expect(uploadMetadataHistory).toHaveLength(1);
+    expect(uploadMetadataHistory[0].migrations).toBeTruthy();
+
+    // 2) Update triggers Cloudflare 412 precondition error on first attempt and retries cleanly without migrations
+    const patchRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/proxy/mappings/${mappingId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${admin.sessionToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secondaryCloudflareAccountId: acctCId,
+          secondaryWorkerScriptName: 'billing-worker',
+        }),
+      }),
+      ctx.env
+    );
+    expect(patchRes.status).toBe(200);
+    const patchJson = (await patchRes.json()) as { upstreamWorkerUrl: string };
+    expect(patchJson.upstreamWorkerUrl).toBe('https://billing-worker.account-c-subdomain.workers.dev');
+    // Attempt 2 hit 412 with migrations, Attempt 3 succeeded without migrations and kept RATE_LIMITER_DO binding
+    expect(uploadMetadataHistory.length).toBeGreaterThanOrEqual(3);
+    const lastMeta = uploadMetadataHistory[uploadMetadataHistory.length - 1];
+    expect(lastMeta.migrations).toBeUndefined();
+    expect(
+      (lastMeta.bindings as Array<{ name: string }>).some((b) => b.name === 'RATE_LIMITER_DO')
+    ).toBe(true);
+
+    // 3) If Cloudflare sync fails with 500 during PATCH, D1 row is rolled back cleanly (no split-brain state)
+    forceScript500 = true;
+    const failedPatch = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/proxy/mappings/${mappingId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${admin.sessionToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'disabled',
+          secondaryCloudflareAccountId: acctBId,
+          secondaryWorkerScriptName: 'api-worker',
+        }),
+      }),
+      ctx.env
+    );
+    expect(failedPatch.status).toBe(400);
+    forceScript500 = false;
+
+    const afterFailedPatch = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/proxy/mappings/${mappingId}`, {
+        headers: { Authorization: `Bearer ${admin.sessionToken}` },
+      }),
+      ctx.env
+    );
+    const detailAfterFail = (await afterFailedPatch.json()) as {
+      mapping: { status: string; secondary_worker_script_name: string };
+    };
+    expect(detailAfterFail.mapping.status).toBe('active');
+    expect(detailAfterFail.mapping.secondary_worker_script_name).toBe('billing-worker');
+
+    // 4) E2E test records descriptive error details when upstream fails
+    mock.setUpstreamDown(true);
+    const failTestRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/proxy/mappings/${mappingId}/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${admin.sessionToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testE2EForward: true }),
+      }),
+      ctx.env
+    );
+    expect(failTestRes.status).toBe(200);
+    const failTestJson = (await failTestRes.json()) as { healthy: boolean; status: number; error: string | null };
+    expect(failTestJson.healthy).toBe(false);
+    expect(failTestJson.status).toBe(502);
+    expect(failTestJson.error).toContain('Proxy test returned HTTP 502');
+    mock.setUpstreamDown(false);
+
+    // 5) Deleting mapping succeeds even with 412 migration precondition retry AND 404 route already deleted remotely
+    const delRes = await ctx.app.fetch(
+      new Request(`https://test.worker-manager.local/api/proxy/mappings/${mappingId}?deleteUnusedRoute=true`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${admin.sessionToken}` },
+      }),
+      ctx.env
+    );
+    expect(delRes.status).toBe(200);
+    const delJson = (await delRes.json()) as { deleted: boolean; routeDeleted: boolean };
+    expect(delJson.deleted).toBe(true);
+    expect(delJson.routeDeleted).toBe(true);
+  });
+
+  it('24. safely uses native Worker fetch instead of node:https options.lookup on Cloudflare Workers runtime', async () => {
+    const origFetch = globalThis.fetch;
+    const origWsPair = (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
+    const calledUrls: string[] = [];
+
+    const workerLikeNativeFetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        calledUrls.push(u);
+        return new Response(JSON.stringify({ ok: true, upstream: 'workers-dev' }), { status: 200 });
+      },
+      { toString: () => 'function fetch() { [native code] }' }
+    ) as unknown as typeof fetch;
+
+    globalThis.fetch = workerLikeNativeFetch;
+    (globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {};
+
+    try {
+      const result = await safeOutboundFetch('https://mailflare.wendoro-workspaces.workers.dev/health', {
+        allowRedirects: false,
+        dnsLookup: async () => [{ address: '104.21.10.20', family: 4 }],
+      });
+      expect(result.response.status).toBe(200);
+      expect(calledUrls).toEqual(['https://mailflare.wendoro-workspaces.workers.dev/health']);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origWsPair === undefined) {
+        delete (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
+      } else {
+        (globalThis as { WebSocketPair?: unknown }).WebSocketPair = origWsPair;
+      }
+    }
   });
 });
