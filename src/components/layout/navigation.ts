@@ -24,6 +24,7 @@ export type NavTab =
   | 'accounts'
   | 'workers'
   | 'resources'
+  | 'domains'
   | 'projects'
   | 'cicd'
   | 'deployments'
@@ -78,6 +79,12 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Resources (D1/R2/KV)',
         icon: Database,
         keywords: 'sql console buckets namespaces queues durable objects routes',
+      },
+      {
+        id: 'domains',
+        label: 'Domains & DNS',
+        icon: Globe,
+        keywords: 'dns zones records nameservers ssl custom domains health wizard',
       },
     ],
   },

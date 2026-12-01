@@ -10,6 +10,7 @@ import { cloudflareAiRoutes } from './routes/cloudflare-ai';
 import { cloudflareIntegrationsRoutes } from './routes/cloudflare-integrations';
 import { deploymentRoutes } from './routes/deployments';
 import { dnsRoutes } from './routes/dns';
+import { domainRoutes } from './routes/domains';
 import { gitRoutes } from './routes/git';
 import { monitoringRoutes } from './routes/monitoring';
 import { observabilityRoutes } from './routes/observability';
@@ -143,6 +144,7 @@ export function createWorkerApp() {
   app.route('/', proxyRoutes);
   app.route('/', resourceRoutes);
   app.route('/', dnsRoutes);
+  app.route('/', domainRoutes);
   app.route('/', securityCenterRoutes);
   app.route('/', gitRoutes);
   app.route('/', canaryRoutes);

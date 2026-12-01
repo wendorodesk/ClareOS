@@ -12,6 +12,7 @@ interface DomainsAndZonesPanelProps {
   zoneRoutes: Array<{ id: string; pattern: string; script?: string }>;
   routesLoading: boolean;
   onInspectRoutes: (zoneId: string) => void;
+  onOpenDomainsWorkspace?: () => void;
 }
 
 export function DomainsAndZonesPanel({
@@ -21,9 +22,23 @@ export function DomainsAndZonesPanel({
   zoneRoutes,
   routesLoading,
   onInspectRoutes,
+  onOpenDomainsWorkspace,
 }: DomainsAndZonesPanelProps) {
   return (
     <div className="p-5 space-y-6 text-xs">
+      {onOpenDomainsWorkspace && (
+        <div className="p-3.5 rounded-xl border border-orange-200/80 dark:border-orange-500/30 bg-orange-50/50 dark:bg-orange-950/20 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold text-zinc-950 dark:text-zinc-50">Need full DNS records, connection wizard, or SSL diagnostics?</p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-300 mt-0.5">
+              Open the unified Domains & DNS workspace to manage A/AAAA/CNAME/MX/TXT/SRV/CAA records, nameservers, and domain health.
+            </p>
+          </div>
+          <Button variant="primary" size="xs" onClick={onOpenDomainsWorkspace}>
+            Open Domains & DNS
+          </Button>
+        </div>
+      )}
       <div>
         <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 mb-2.5">
           Workers Custom Domains ({resources?.customDomains?.length ?? 0})

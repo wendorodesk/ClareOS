@@ -14,6 +14,9 @@ import type { DocEntry } from './lib/docs-index';
 const AccountsView = lazy(() => import('./components/AccountsView').then((m) => ({ default: m.AccountsView })));
 const AuthView = lazy(() => import('./components/AuthView').then((m) => ({ default: m.AuthView })));
 const DeploymentsView = lazy(() => import('./components/DeploymentsView').then((m) => ({ default: m.DeploymentsView })));
+const DomainsWorkspaceView = lazy(() =>
+  import('./components/domains/DomainsWorkspaceView').then((m) => ({ default: m.DomainsWorkspaceView }))
+);
 const DocsView = lazy(() => import('./components/DocsView').then((m) => ({ default: m.DocsView })));
 const PublicDocsPage = lazy(() => import('./components/DocsView').then((m) => ({ default: m.PublicDocsPage })));
 const GitTriggersView = lazy(() => import('./components/GitTriggersView').then((m) => ({ default: m.GitTriggersView })));
@@ -1147,6 +1150,18 @@ function AppShell() {
 
           {activeTab === 'resources' && (
             <ResourcesView
+              accounts={accounts}
+              projects={projects}
+              userRole={user.role}
+              userPermissions={user.permissions}
+              onRefresh={refreshWorkspace}
+              onOpenDoc={openDoc}
+              onOpenDomainsWorkspace={() => navigateToTab('domains')}
+            />
+          )}
+
+          {activeTab === 'domains' && (
+            <DomainsWorkspaceView
               accounts={accounts}
               projects={projects}
               userRole={user.role}

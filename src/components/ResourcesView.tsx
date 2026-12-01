@@ -46,6 +46,7 @@ interface ResourcesViewProps {
   userPermissions?: PermissionKey[];
   onRefresh: () => Promise<void>;
   onOpenDoc?: (docPath: string, anchor?: string | null) => void;
+  onOpenDomainsWorkspace?: () => void;
 }
 
 type ResourceTab = 'd1' | 'r2' | 'kv' | 'queues' | 'durable_objects' | 'domains';
@@ -69,6 +70,7 @@ export function ResourcesView({
   userPermissions,
   onRefresh,
   onOpenDoc,
+  onOpenDomainsWorkspace,
 }: ResourcesViewProps) {
   const toast = useToast();
   const baseId = useId();
@@ -1090,6 +1092,7 @@ export function ResourcesView({
                 zoneRoutes={zoneRoutes}
                 routesLoading={routesLoading}
                 onInspectRoutes={loadZoneRoutes}
+                onOpenDomainsWorkspace={onOpenDomainsWorkspace}
               />
             )}
           </Card>

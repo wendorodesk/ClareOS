@@ -799,4 +799,201 @@ export interface PlatformDeployReadiness {
   cloudflareDeployUrl: string;
 }
 
+export type DomainDnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS' | 'SRV' | 'CAA' | 'PTR';
+
+export type DiagnosticCheckState = 'healthy' | 'warning' | 'error' | 'unavailable';
+
+export interface DomainReadinessChecklist {
+  dnsConfigured: 'ready' | 'pending' | 'missing' | 'unavailable';
+  cloudflareRouteActive: 'ready' | 'pending' | 'not_applicable' | 'unavailable';
+  originReachable: 'ready' | 'unreachable' | 'not_applicable' | 'unavailable';
+  publicHttpsAvailable: 'ready' | 'pending' | 'unreachable' | 'unavailable';
+}
+
+export interface DomainDiagnosticCheck {
+  key: 'zone' | 'nameservers' | 'dns' | 'ssl' | 'routing' | 'origin_http' | 'public_https';
+  label: string;
+  status: DiagnosticCheckState;
+  summary: string;
+  details?: Record<string, unknown>;
+}
+
+export interface DomainDiagnosticsReport {
+  zoneId: string;
+  zoneName: string;
+  hostname: string;
+  checkedAt: string;
+  overallStatus: DiagnosticCheckState;
+  readiness: DomainReadinessChecklist;
+  checks: DomainDiagnosticCheck[];
+}
+
+export interface DomainOverviewItem {
+  zoneId: string;
+  domainName: string;
+  accountId: string;
+  accountName: string;
+  cfAccountId: string;
+  zoneStatus: string;
+  zoneType: string;
+  paused: boolean;
+  nameservers: string[];
+  originalNameservers: string[];
+  sslStatus: string;
+  sslMode: string | null;
+  sslAvailable: boolean;
+  registrarManagedNotice: string;
+  cloudflareManaged: boolean;
+  clareosConnected: boolean;
+  cloudflareProxied: boolean;
+  connectedAppsCount: number;
+  customDomainsCount: number;
+  proxyMappingsCount: number;
+  lastCheckedAt: string | null;
+  lastHealthStatus: DiagnosticCheckState | null;
+}
+
+export interface DnsRecordItem {
+  id: string;
+  type: DomainDnsRecordType;
+  name: string;
+  content: string;
+  ttl?: number;
+  proxied?: boolean;
+  proxiable?: boolean;
+  priority?: number;
+  comment?: string;
+  data?: {
+    service?: string;
+    proto?: string;
+    name?: string;
+    priority?: number;
+    weight?: number;
+    port?: number;
+    target?: string;
+    flags?: number;
+    tag?: string;
+    value?: string;
+  };
+  modified_on?: string;
+}
+
+export interface DomainMappingItem {
+  id: string;
+  cloudflare_account_id: string;
+  cf_zone_id: string;
+  zone_name: string;
+  hostname: string;
+  route_pattern: string;
+  destination_type: 'clareos_app' | 'external_origin' | 'dns_only';
+  project_id: string | null;
+  target_account_id: string | null;
+  target_script_name: string | null;
+  cf_custom_domain_id: string | null;
+  cf_route_id: string | null;
+  dns_record_id: string | null;
+  dns_record_type: string | null;
+  dns_record_content: string | null;
+  proxied: boolean;
+  status: 'active' | 'pending' | 'warning' | 'error' | 'disabled';
+  last_verified_at: string | null;
+  lastDiagnostics: DomainDiagnosticsReport | null;
+  created_at: string;
+}
+
+export interface DomainDetailsResponse {
+  account: {
+    id: string;
+    accountName: string;
+    cfAccountId: string;
+  };
+  zone: {
+    id: string;
+    name: string;
+    status: string;
+    type: string;
+    paused: boolean;
+    nameservers: string[];
+    originalNameservers: string[];
+    activatedOn: string | null;
+    planName: string | null;
+  };
+  ownershipLayers: {
+    registrarManaged: { active: boolean; label: string; detail: string };
+    cloudflareManaged: { active: boolean; label: string; detail: string };
+    clareosConnected: { active: boolean; label: string; count: number };
+    cloudflareProxied: { active: boolean; label: string; proxiedRecordCount: number };
+  };
+  ssl: {
+    available: boolean;
+    mode: string | null;
+    certificateStatus: string | null;
+    universalSslEnabled: boolean | null;
+    reason?: string;
+  };
+  recordsAvailable: boolean;
+  recordsError: string | null;
+  records: DnsRecordItem[];
+  routesAvailable: boolean;
+  routesError: string | null;
+  workerRoutes: Array<{ id: string; pattern: string; script?: string }>;
+  customDomains: Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string }>;
+  mappings: DomainMappingItem[];
+  proxyMappings: Array<{
+    id: string;
+    public_hostname: string;
+    route_pattern: string;
+    secondary_worker_script_name: string;
+    upstream_worker_url: string;
+    status: string;
+    health_status: string;
+  }>;
+  instructions: {
+    registrarNotice: string;
+    activationState: string;
+    nameservers: string[];
+    originalNameservers: string[];
+    steps: string[];
+  };
+  lastDiagnostics: DomainDiagnosticsReport | null;
+}
+
+export interface DomainConnectionPlan {
+  canApply: boolean;
+  requiresZoneCreation: boolean;
+  account: { id: string; accountName: string; cfAccountId: string };
+  zone: { id: string | null; name: string; status: string; nameServers: string[] };
+  hostname: string;
+  destinationType: 'clareos_app' | 'external_origin' | 'dns_only';
+  destinationSummary: string;
+  proposedChanges: Array<{
+    step: number;
+    action: string;
+    summary: string;
+    record?: { type: string; name: string; content: string; proxied: boolean; ttl: number };
+    target?: string;
+  }>;
+  conflicts: Array<{
+    kind: string;
+    message: string;
+    existingRecordId?: string;
+    existingType?: string;
+    existingName?: string;
+    existingContent?: string;
+    resolutions: string[];
+  }>;
+  warnings: string[];
+  targetDetails: {
+    projectId: string | null;
+    targetAccountId: string | null;
+    targetScriptName: string | null;
+    workersDevHost: string | null;
+    connectionMode: 'custom_domain' | 'cname_workers_dev' | null;
+    originType: 'A' | 'AAAA' | 'CNAME' | null;
+    originTarget: string | null;
+    proxied: boolean;
+    ttl: number;
+    routePattern: string;
+  };
+}
 

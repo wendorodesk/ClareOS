@@ -650,14 +650,114 @@ export class CloudflareApiClient {
   async getZone(
     token: string,
     zoneId: string
-  ): Promise<{ id: string; name: string; status: string; account?: { id: string; name?: string } }> {
+  ): Promise<{
+    id: string;
+    name: string;
+    status: string;
+    type?: string;
+    paused?: boolean;
+    name_servers?: string[];
+    original_name_servers?: string[];
+    activated_on?: string | null;
+    plan?: { id?: string; name?: string };
+    account?: { id: string; name?: string };
+  }> {
     const res = await this.request<{
       id: string;
       name: string;
       status: string;
+      type?: string;
+      paused?: boolean;
+      name_servers?: string[];
+      original_name_servers?: string[];
+      activated_on?: string | null;
+      plan?: { id?: string; name?: string };
       account?: { id: string; name?: string };
     }>(`/zones/${encodeURIComponent(zoneId)}`, token);
     return res.data.result;
+  }
+
+  async triggerZoneActivationCheck(
+    token: string,
+    zoneId: string
+  ): Promise<{ id?: string; status?: string }> {
+    const res = await this.request<{ id?: string; status?: string }>(
+      `/zones/${encodeURIComponent(zoneId)}/activation_check`,
+      token,
+      { method: 'PUT', body: JSON.stringify({}) }
+    );
+    return res.data.result || {};
+  }
+
+  async getZoneSslOverview(
+    token: string,
+    zoneId: string
+  ): Promise<{
+    available: boolean;
+    mode: string | null;
+    certificateStatus: string | null;
+    universalSslEnabled: boolean | null;
+    reason?: string;
+  }> {
+    let available = false;
+    let mode: string | null = null;
+    let certificateStatus: string | null = null;
+    let universalSslEnabled: boolean | null = null;
+    const reasons: string[] = [];
+
+    try {
+      const sslSetting = await this.request<{ value?: string }>(
+        `/zones/${encodeURIComponent(zoneId)}/settings/ssl`,
+        token
+      );
+      available = true;
+      mode = sslSetting.data.result?.value || null;
+    } catch (err) {
+      if (err instanceof CloudflareApiException && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        reasons.push('SSL settings unavailable for current API token permissions.');
+      } else {
+        reasons.push(err instanceof Error ? err.message : 'SSL settings query failed.');
+      }
+    }
+
+    try {
+      const universal = await this.request<{ enabled?: boolean }>(
+        `/zones/${encodeURIComponent(zoneId)}/ssl/universal/settings`,
+        token
+      );
+      available = true;
+      universalSslEnabled = typeof universal.data.result?.enabled === 'boolean' ? universal.data.result.enabled : null;
+    } catch (err) {
+      if (err instanceof CloudflareApiException && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        reasons.push('Universal SSL status unavailable for current token or zone plan.');
+      }
+    }
+
+    try {
+      const verification = await this.request<Array<{ certificate_status?: string; validation_method?: string }>>(
+        `/zones/${encodeURIComponent(zoneId)}/ssl/verification`,
+        token
+      );
+      available = true;
+      const items = Array.isArray(verification.data.result) ? verification.data.result : [];
+      if (items.length > 0) {
+        certificateStatus = items[0]?.certificate_status || null;
+      }
+    } catch {
+      // Optional depending on token scope / zone activation status
+    }
+
+    if (!certificateStatus && available && universalSslEnabled === true) {
+      certificateStatus = 'active';
+    }
+
+    return {
+      available,
+      mode,
+      certificateStatus,
+      universalSslEnabled,
+      ...(reasons.length > 0 ? { reason: reasons[0] } : {}),
+    };
   }
 
   async listWorkerRoutes(
@@ -717,10 +817,10 @@ export class CloudflareApiClient {
   async listCustomDomains(
     token: string,
     accountId: string
-  ): Promise<Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string }>> {
+  ): Promise<Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string; environment?: string }>> {
     try {
       const res = await this.request<
-        Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string }>
+        Array<{ id: string; hostname: string; zone_id: string; zone_name: string; service: string; environment?: string }>
       >(`/accounts/${encodeURIComponent(accountId)}/workers/domains`, token);
       return res.data.result || [];
     } catch (err) {
@@ -729,6 +829,38 @@ export class CloudflareApiClient {
       }
       throw err;
     }
+  }
+
+  async attachCustomDomain(
+    token: string,
+    accountId: string,
+    input: { hostname: string; zoneId: string; service: string; environment?: string }
+  ): Promise<{ id: string; hostname: string; zone_id: string; zone_name?: string; service: string; environment?: string }> {
+    const res = await this.request<{
+      id: string;
+      hostname: string;
+      zone_id: string;
+      zone_name?: string;
+      service: string;
+      environment?: string;
+    }>(`/accounts/${encodeURIComponent(accountId)}/workers/domains`, token, {
+      method: 'PUT',
+      body: JSON.stringify({
+        hostname: input.hostname,
+        zone_id: input.zoneId,
+        service: input.service,
+        environment: input.environment || 'production',
+      }),
+    });
+    return res.data.result;
+  }
+
+  async deleteCustomDomain(token: string, accountId: string, domainId: string): Promise<void> {
+    await this.request(
+      `/accounts/${encodeURIComponent(accountId)}/workers/domains/${encodeURIComponent(domainId)}`,
+      token,
+      { method: 'DELETE' }
+    );
   }
 
   // --- Zone DNS Inspection & Optional Proxied Record Creation ---

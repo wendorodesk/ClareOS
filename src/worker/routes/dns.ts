@@ -6,6 +6,7 @@ import {
   createDnsRecord,
   createZone,
   deleteDnsRecord,
+  detectDnsRecordConflicts,
   exportDnsBindZone,
   importDnsBindZone,
   listDnsRecords,
@@ -14,22 +15,47 @@ import {
   resolveOrgCloudflareAccount,
   SUPPORTED_DNS_RECORD_TYPES,
   updateDnsRecord,
+  validateDnsRecordInput,
+  type DnsRecordInput,
 } from '../../integrations/cloudflare';
-import { isDisallowedIpAddress } from '../../proxy-worker/proxy-config';
 import { generateUuid } from '../crypto';
 import { authMiddleware, getClientIp, requirePermission, requireVerifiedEmail } from '../security';
+import { verifyAccountZoneOwnership } from '../services/domains-service';
 import type { AppVariables, WorkerEnv } from '../types';
 
 const dnsRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVariables }>();
 
+const dnsDataSchema = z
+  .object({
+    service: z.string().max(128).optional(),
+    proto: z.string().max(32).optional(),
+    name: z.string().max(255).optional(),
+    priority: z.number().int().min(0).max(65535).optional(),
+    weight: z.number().int().min(0).max(65535).optional(),
+    port: z.number().int().min(1).max(65535).optional(),
+    target: z.string().max(255).optional(),
+    flags: z.number().int().min(0).max(255).optional(),
+    tag: z.string().max(64).optional(),
+    value: z.string().max(512).optional(),
+  })
+  .optional();
+
 const dnsRecordSchema = z.object({
   type: z.enum(SUPPORTED_DNS_RECORD_TYPES),
   name: z.string().min(1).max(255),
-  content: z.string().min(1).max(4096),
+  content: z.string().max(4096).optional().default(''),
   ttl: z.number().int().min(1).max(86400).optional(),
   proxied: z.boolean().optional(),
   priority: z.number().int().min(0).max(65535).optional(),
+  weight: z.number().int().min(0).max(65535).optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  target: z.string().max(255).optional(),
+  flags: z.number().int().min(0).max(255).optional(),
+  tag: z.string().max(64).optional(),
+  value: z.string().max(512).optional(),
+  data: dnsDataSchema,
   comment: z.string().max(300).optional(),
+  allowConflict: z.boolean().optional(),
 });
 
 function handleDnsError(c: { json: (body: unknown, status?: number) => Response }, err: unknown, fallback: string) {
@@ -38,17 +64,6 @@ function handleDnsError(c: { json: (body: unknown, status?: number) => Response 
     return c.json({ error: redactSecrets(err.message), rayId: err.rayId, cfCode: err.cfCode }, status);
   }
   return c.json({ error: redactSecrets(err instanceof Error ? err.message : fallback) }, 400);
-}
-
-function assertPublicIpForRecordIfNeeded(type: string, content: string, proxied?: boolean) {
-  if ((type === 'A' || type === 'AAAA') && isDisallowedIpAddress(content.trim())) {
-    if (proxied !== false) {
-      throw new CloudflareApiException(
-        `${type} record cannot target a private, loopback, or link-local IP address.`,
-        400
-      );
-    }
-  }
 }
 
 dnsRoutes.get('/api/dns/:accountId/zones', authMiddleware(), requirePermission('resources.read'), async (c) => {
@@ -130,8 +145,8 @@ dnsRoutes.get('/api/dns/:accountId/zones/:zoneId/records', authMiddleware(), req
   const name = (c.req.query('name') || '').trim() || undefined;
   const type = (c.req.query('type') || '').trim() || undefined;
   try {
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const records = await listDnsRecords(c.env, ctx.token, zoneId, { name, type });
+    const { account } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+    const records = await listDnsRecords(c.env, account.token, zoneId, { name, type });
     return c.json({ records, supportedTypes: SUPPORTED_DNS_RECORD_TYPES });
   } catch (err) {
     return handleDnsError(c, err, 'Failed to list DNS records');
@@ -148,18 +163,33 @@ dnsRoutes.post('/api/dns/:accountId/zones/:zoneId/records', authMiddleware(), re
   }
 
   try {
-    assertPublicIpForRecordIfNeeded(parsed.data.type, parsed.data.content, parsed.data.proxied ?? true);
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const record = await createDnsRecord(c.env, ctx.token, zoneId, parsed.data);
+    const { allowConflict, ...recordInput } = parsed.data;
+    const validated = validateDnsRecordInput(recordInput as DnsRecordInput);
+    const { account, zone } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+
+    const existing = await listDnsRecords(c.env, account.token, zoneId).catch(() => []);
+    const conflicts = detectDnsRecordConflicts(existing, validated, zone.name || undefined);
+    if (conflicts.length > 0 && !allowConflict) {
+      return c.json(
+        {
+          error: conflicts[0].message,
+          code: 'DNS_RECORD_CONFLICT',
+          conflicts,
+        },
+        409
+      );
+    }
+
+    const record = await createDnsRecord(c.env, account.token, zoneId, recordInput as DnsRecordInput);
     await auditCloudflareAction(c.env, {
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
       action: 'dns.record.created',
       resourceType: 'dns_record',
-      resourceId: String((record as { id?: unknown }).id || parsed.data.name),
+      resourceId: String((record as { id?: unknown }).id || validated.name),
       status: 'success',
       ipAddress: getClientIp(c),
-      details: { accountId, zoneId, type: parsed.data.type, name: parsed.data.name },
+      details: { accountId, zoneId, type: validated.type, name: validated.name, proxied: validated.proxied },
     });
     return c.json({ record }, 201);
   } catch (err) {
@@ -177,9 +207,24 @@ dnsRoutes.put('/api/dns/:accountId/zones/:zoneId/records/:recordId', authMiddlew
   }
 
   try {
-    assertPublicIpForRecordIfNeeded(parsed.data.type, parsed.data.content, parsed.data.proxied ?? true);
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const record = await updateDnsRecord(c.env, ctx.token, zoneId, recordId, parsed.data);
+    const { allowConflict, ...recordInput } = parsed.data;
+    const validated = validateDnsRecordInput(recordInput as DnsRecordInput);
+    const { account, zone } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+
+    const existing = await listDnsRecords(c.env, account.token, zoneId).catch(() => []);
+    const conflicts = detectDnsRecordConflicts(existing, validated, zone.name || undefined, recordId);
+    if (conflicts.length > 0 && !allowConflict) {
+      return c.json(
+        {
+          error: conflicts[0].message,
+          code: 'DNS_RECORD_CONFLICT',
+          conflicts,
+        },
+        409
+      );
+    }
+
+    const record = await updateDnsRecord(c.env, account.token, zoneId, recordId, recordInput as DnsRecordInput);
     await auditCloudflareAction(c.env, {
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
@@ -188,7 +233,7 @@ dnsRoutes.put('/api/dns/:accountId/zones/:zoneId/records/:recordId', authMiddlew
       resourceId: recordId,
       status: 'success',
       ipAddress: getClientIp(c),
-      details: { accountId, zoneId, type: parsed.data.type, name: parsed.data.name },
+      details: { accountId, zoneId, type: validated.type, name: validated.name, proxied: validated.proxied },
     });
     return c.json({ record });
   } catch (err) {
@@ -206,8 +251,8 @@ dnsRoutes.delete('/api/dns/:accountId/zones/:zoneId/records/:recordId', authMidd
   }
 
   try {
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const result = await deleteDnsRecord(c.env, ctx.token, zoneId, recordId);
+    const { account } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+    const result = await deleteDnsRecord(c.env, account.token, zoneId, recordId);
     await auditCloudflareAction(c.env, {
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
@@ -228,8 +273,8 @@ dnsRoutes.get('/api/dns/:accountId/zones/:zoneId/export', authMiddleware(), requ
   const auth = c.get('auth');
   const { accountId, zoneId } = c.req.param();
   try {
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const bindContent = await exportDnsBindZone(c.env, ctx.token, zoneId);
+    const { account } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+    const bindContent = await exportDnsBindZone(c.env, account.token, zoneId);
     return c.json({ zoneId, bindContent });
   } catch (err) {
     return handleDnsError(c, err, 'Failed to export DNS BIND zone');
@@ -254,8 +299,8 @@ dnsRoutes.post('/api/dns/:accountId/zones/:zoneId/import', authMiddleware(), req
   }
 
   try {
-    const ctx = await resolveOrgCloudflareAccount(c.env, auth.organizationId, accountId);
-    const result = await importDnsBindZone(c.env, ctx.token, zoneId, rawBind, parsed.data.proxied);
+    const { account } = await verifyAccountZoneOwnership(c.env, auth.organizationId, accountId, zoneId);
+    const result = await importDnsBindZone(c.env, account.token, zoneId, rawBind, parsed.data.proxied);
     await auditCloudflareAction(c.env, {
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
